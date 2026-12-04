@@ -67,7 +67,7 @@ export function startCronTasks(client: Client): void {
                 }
             }
 
-            if (parisMonth === 12 && parisDay >= 1 && parisDay <= 7 && parisDayOfWeek === "sam" && parisHour === 10) {
+            if (parisMonth === 12 && parisDay >= 1 && parisDay <= 7 && parisDayOfWeek.startsWith("sam") && parisHour === 10) {
                 const year = now.getFullYear();
                 const wrappedKey = `wrapped_unlock_announcement_${year}`;
                 const alreadySent = db
@@ -94,7 +94,7 @@ export function startCronTasks(client: Client): void {
                 }
             }
 
-            if (parisDayOfWeek === "lun" && parisHour === 4) {
+            if (parisDayOfWeek.startsWith("lun") && parisHour === 4) {
                 const weekKey = `weekly_snapshot_${parisDateStr}`;
                 const alreadySnapped = db
                     .select()
