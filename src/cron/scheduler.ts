@@ -175,7 +175,7 @@ async function sendToStatsAndGeneral(
     const targets = [
         { id: config.statsChannelId, mention: false },
         { id: config.generalChannelId, mention: true },
-        { id: config.announcementChannelId, mention: true },
+        { id: config.announcementChannelId, mention: false },
     ];
 
     for (const target of targets) {
@@ -526,7 +526,6 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
                 .catch(() => null)) as TextChannel | null;
             if (annChan) {
                 await annChan.send({
-                    content: "@everyone",
                     embeds: detailedEmbeds,
                 });
             }
