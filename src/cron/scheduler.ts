@@ -526,6 +526,7 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
                 .catch(() => null)) as TextChannel | null;
             if (annChan) {
                 await annChan.send({
+                    content: "@everyone",
                     embeds: detailedEmbeds,
                 });
             }
