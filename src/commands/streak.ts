@@ -85,13 +85,26 @@ export function generateDuoStreakLeaderboardButtons(
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === 1);
 
+    const publishButton = new ButtonBuilder()
+        .setCustomId(`streak_duo_record_publish_${page}`)
+        .setLabel("Publier cette page")
+        .setStyle(ButtonStyle.Primary);
+
     const nextButton = new ButtonBuilder()
         .setCustomId(`streak_duo_record_page_${page + 1}`)
         .setLabel("Suivant")
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === totalPages);
 
-    return new ActionRowBuilder<ButtonBuilder>().addComponents(prevButton, nextButton);
+    if (totalPages <= 1) {
+        return new ActionRowBuilder<ButtonBuilder>().addComponents(publishButton);
+    }
+
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        prevButton,
+        publishButton,
+        nextButton,
+    );
 }
 
 export function generateStreakLeaderboardButtons(
@@ -106,13 +119,27 @@ export function generateStreakLeaderboardButtons(
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === 1);
 
+    const publishPrefix = isRecord ? "streak_record_publish_" : "streak_publish_";
+    const publishButton = new ButtonBuilder()
+        .setCustomId(`${publishPrefix}${page}`)
+        .setLabel("Publier cette page")
+        .setStyle(ButtonStyle.Primary);
+
     const nextButton = new ButtonBuilder()
         .setCustomId(`${prefix}${page + 1}`)
         .setLabel("Suivant")
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === totalPages);
 
-    return new ActionRowBuilder<ButtonBuilder>().addComponents(prevButton, nextButton);
+    if (totalPages <= 1) {
+        return new ActionRowBuilder<ButtonBuilder>().addComponents(publishButton);
+    }
+
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        prevButton,
+        publishButton,
+        nextButton,
+    );
 }
 
 export default {
@@ -182,7 +209,7 @@ export default {
 
             await interaction.editReply({
                 embeds: [embed],
-                components: totalPages > 1 ? [buttons] : [],
+                components: [buttons],
             });
             return;
         }
@@ -204,7 +231,7 @@ export default {
 
                 await interaction.editReply({
                     embeds: [embed],
-                    components: totalPages > 1 ? [buttons] : [],
+                    components: [buttons],
                 });
                 return;
             }
@@ -221,7 +248,7 @@ export default {
 
             await interaction.editReply({
                 embeds: [embed],
-                components: totalPages > 1 ? [buttons] : [],
+                components: [buttons],
             });
             return;
         }

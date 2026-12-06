@@ -59,13 +59,26 @@ export function generateAnnualLeaderboardButtons(
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === 1);
 
+    const publishButton = new ButtonBuilder()
+        .setCustomId(`annual_publish_${year}_${page}`)
+        .setLabel("Publier cette page")
+        .setStyle(ButtonStyle.Primary);
+
     const nextButton = new ButtonBuilder()
         .setCustomId(`annual_page_${year}_${page + 1}`)
         .setLabel("Suivant")
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === totalPages);
 
-    return new ActionRowBuilder<ButtonBuilder>().addComponents(prevButton, nextButton);
+    if (totalPages <= 1) {
+        return new ActionRowBuilder<ButtonBuilder>().addComponents(publishButton);
+    }
+
+    return new ActionRowBuilder<ButtonBuilder>().addComponents(
+        prevButton,
+        publishButton,
+        nextButton,
+    );
 }
 
 export default {
@@ -127,7 +140,7 @@ export default {
 
             await interaction.editReply({
                 embeds: [embed],
-                components: totalPages > 1 ? [buttons] : [],
+                components: [buttons],
             });
             return;
         }
