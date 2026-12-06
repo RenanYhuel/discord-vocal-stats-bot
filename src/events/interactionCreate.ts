@@ -1,6 +1,6 @@
 import logger from "../utils/logger";
-import db from "../database/db";
 import {
+    getGeneralLeaderboard,
     generateLeaderboardEmbed,
     generateLeaderboardButtons,
 } from "../commands/top";
@@ -29,14 +29,6 @@ import {
     getBestDuoStreakLeaderboard,
 } from "../utils/streakQueries";
 import { CommandInteraction, ButtonInteraction, Client } from "discord.js";
-import { voiceSessions } from "../database/schema";
-import { sql } from "drizzle-orm";
-
-interface DBLeaderboardRow {
-    userId: string;
-    userName: string;
-    totalSec: number;
-}
 
 export default {
     name: "interactionCreate",
@@ -48,22 +40,12 @@ export default {
             const customId = interaction.customId;
 
             if (customId.startsWith("page_")) {
-                const [_, pageStr] = customId.split("_");
+                const [, pageStr] = customId.split("_");
                 await interaction.deferUpdate();
                 const page = parseInt(pageStr, 10);
 
-                const leaderboard = db
-                    .select({
-                        userId: voiceSessions.userId,
-                        userName: voiceSessions.userName,
-                        totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-                    })
-                    .from(voiceSessions)
-                    .groupBy(voiceSessions.userId)
-                    .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                    .all() as DBLeaderboardRow[];
-
-                const totalPages = Math.ceil(leaderboard.length / 10);
+                const leaderboard = getGeneralLeaderboard();
+                const totalPages = Math.ceil(leaderboard.length / 10) || 1;
 
                 const embed = generateLeaderboardEmbed(
                     leaderboard,
@@ -74,6 +56,29 @@ export default {
 
                 await interaction
                     .editReply({ embeds: [embed], components: [row] })
+                    .catch(() => null);
+                return;
+            }
+
+            if (customId.startsWith("top_publish_")) {
+                const page = parseInt(customId.split("_")[2], 10);
+                await interaction.deferReply();
+
+                const leaderboard = getGeneralLeaderboard();
+                const totalPages = Math.ceil(leaderboard.length / 10) || 1;
+                const safePage = Math.min(Math.max(page, 1), totalPages);
+
+                const embed = generateLeaderboardEmbed(
+                    leaderboard,
+                    safePage,
+                    totalPages,
+                );
+                embed.setFooter({
+                    text: `Page ${safePage} / ${totalPages} • Publié par ${interaction.user.username}`,
+                });
+
+                await interaction
+                    .editReply({ embeds: [embed] })
                     .catch(() => null);
                 return;
             }

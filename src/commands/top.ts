@@ -14,10 +14,23 @@ import {
 import { voiceSessions } from "../database/schema";
 import { sql } from "drizzle-orm";
 
-interface DBLeaderboardRow {
+export interface DBLeaderboardRow {
     userId: string;
     userName: string;
     totalSec: number;
+}
+
+export function getGeneralLeaderboard(): DBLeaderboardRow[] {
+    return db
+        .select({
+            userId: voiceSessions.userId,
+            userName: voiceSessions.userName,
+            totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+        })
+        .from(voiceSessions)
+        .groupBy(voiceSessions.userId)
+        .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
+        .all() as DBLeaderboardRow[];
 }
 
 export function generateLeaderboardEmbed(
@@ -63,6 +76,11 @@ export function generateLeaderboardButtons(
         .setStyle(ButtonStyle.Secondary)
         .setDisabled(page === 1);
 
+    const publishButton = new ButtonBuilder()
+        .setCustomId(`top_publish_${page}`)
+        .setLabel("Publier cette page")
+        .setStyle(ButtonStyle.Primary);
+
     const nextButton = new ButtonBuilder()
         .setCustomId(`page_${page + 1}`)
         .setLabel("Suivant")
@@ -71,6 +89,7 @@ export function generateLeaderboardButtons(
 
     return new ActionRowBuilder<ButtonBuilder>().addComponents(
         prevButton,
+        publishButton,
         nextButton,
     );
 }
@@ -82,17 +101,7 @@ export default {
     async execute(interaction: CommandInteraction): Promise<void> {
         await interaction.deferReply({ ephemeral: true });
 
-        const leaderboard = db
-            .select({
-                userId: voiceSessions.userId,
-                userName: voiceSessions.userName,
-                totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-            })
-            .from(voiceSessions)
-            .groupBy(voiceSessions.userId)
-            .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-            .all() as DBLeaderboardRow[];
-
+        const leaderboard = getGeneralLeaderboard();
         const totalPages = Math.ceil(leaderboard.length / 10) || 1;
 
         const embed = generateLeaderboardEmbed(leaderboard, 1, totalPages);
