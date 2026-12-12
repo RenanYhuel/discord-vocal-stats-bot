@@ -67,7 +67,7 @@ export default {
                 .addFields([
                     {
                         name: "Temps partagé ensemble",
-                        value: `**${formatDurationStandard(comp.sharedSeconds)}**`,
+                        value: `**${formatDurationStandard(comp.sharedSeconds)}**\n*(dont ${formatDurationStandard(comp.privateDuoSeconds)} en tête-à-tête)*`,
                         inline: true,
                     },
                     {
@@ -111,6 +111,7 @@ export default {
                     `💘 <@${match.targetUserId}> !\n\n` +
                     `${bar}\n\n` +
                     `• Temps partagé en commun : **${formatDurationStandard(match.sharedSeconds)}**\n` +
+                    `• Temps en tête-à-tête : **${formatDurationStandard(match.privateDuoSeconds)}**\n` +
                     `• Taux d'affinité globale : **${match.score}%**`
                 )
                 .setFooter({ text: "StatsBot • Duo-Roulette" })
