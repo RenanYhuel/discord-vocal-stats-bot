@@ -7,6 +7,7 @@ import { voiceSessions, leaderboardSnapshots, state } from "../database/schema";
 import { sql, eq, desc, and } from "drizzle-orm";
 import { getYearlyLeaderboard, getYearlyServerOverview } from "../utils/timeQueries";
 import { getPeakGatherings } from "../utils/peakQueries";
+import { getTopAloneUsers } from "../utils/overlapQueries";
 
 interface DBLeaderboardRow {
     userId: string;
@@ -259,34 +260,7 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
         joinTime: string;
     } | undefined;
 
-    const aloneKing = db
-        .select({
-            userId: sql<string>`user_id`,
-            userName: sql<string>`user_name`,
-            totalSec: sql<number>`SUM(total_sec)`,
-        })
-        .from(
-            sql`(
-                WITH sessions_with_lead_lag AS (
-                    SELECT id, user_id, user_name, channel_name, strftime('%s', join_time) as join_epoch, strftime('%s', leave_time) as leave_epoch
-                    FROM voice_sessions
-                    WHERE strftime('%Y', join_time) = ${yearStr}
-                ),
-                intervals AS (
-                    SELECT s1.user_id, s1.user_name, s1.join_epoch, s1.leave_epoch,
-                        (SELECT MIN(s2.join_epoch) FROM sessions_with_lead_lag s2 WHERE s2.channel_name = s1.channel_name AND s2.user_id != s1.user_id AND s2.join_epoch < s1.leave_epoch AND s2.leave_epoch > s1.join_epoch) as overlap_start
-                    FROM sessions_with_lead_lag s1
-                ),
-                alone_durations AS (
-                    SELECT user_id, user_name, CASE WHEN overlap_start IS NULL THEN (leave_epoch - join_epoch) ELSE 0 END as alone_sec FROM intervals
-                )
-                SELECT user_id, user_name, SUM(alone_sec) as total_sec FROM alone_durations GROUP BY user_id
-            )`,
-        )
-        .groupBy(sql`user_id`)
-        .orderBy(sql`total_sec DESC`)
-        .limit(1)
-        .get() as { userId: string; userName: string; totalSec: number } | undefined;
+    const aloneKing = getTopAloneUsers({ year, limit: 1 })[0];
 
     const topDuo = db
         .select({
