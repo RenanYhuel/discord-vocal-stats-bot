@@ -182,8 +182,21 @@ export default {
                         inline: true,
                     },
                 ])
-                .setFooter({ text: `StatsBot • Rapport Annuel ${year}` })
-                .setTimestamp();
+                .setFooter({ text: `DVSB • Rapport Annuel ${year}` });
+
+            if (overview.totalDeafSec > 0) {
+                const deafPct = Math.round(
+                    (overview.totalDeafSec / overview.totalSec) * 100,
+                );
+                embed.addFields([
+                    {
+                        name: "Actif / Sourdine",
+                        value: `Actif : \`${formatDurationStandard(overview.totalActiveSec)}\` (${100 - deafPct}%) • Sourdine : \`${formatDurationStandard(overview.totalDeafSec)}\` (${deafPct}%)`,
+                        inline: false,
+                    },
+                ]);
+            }
+            embed.setTimestamp();
 
             await interaction.editReply({ embeds: [embed] });
         }

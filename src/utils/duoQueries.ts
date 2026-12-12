@@ -58,8 +58,8 @@ function computeScore(
     totalSec2: number,
     sharedSeconds: number,
     privateDuoSeconds: number,
-    chans1: Set<string>,
-    chans2: Set<string>,
+    chanSec1: Map<string, number>,
+    chanSec2: Map<string, number>,
 ): number {
     let overlapScore = 0;
     let privateDuoScore = 0;
@@ -86,17 +86,24 @@ function computeScore(
         }
     }
 
-    const commonChansCount = Array.from(chans1).filter((c) =>
-        chans2.has(c),
-    ).length;
-    const allChansCount = new Set([...chans1, ...chans2]).size;
-    const channelScore =
-        allChansCount > 0
-            ? Math.round((commonChansCount / allChansCount) * 15)
-            : 0;
+    let channelOverlapRatio = 0;
+    if (totalSec1 > 0 && totalSec2 > 0) {
+        for (const [chan, sec1] of chanSec1.entries()) {
+            const sec2 = chanSec2.get(chan);
+            if (sec2 && sec2 > 0) {
+                channelOverlapRatio += Math.min(
+                    sec1 / totalSec1,
+                    sec2 / totalSec2,
+                );
+            }
+        }
+    }
+    const channelScore = Math.min(15, Math.round(channelOverlapRatio * 15));
 
     const basePresenceScore =
-        sharedSeconds >= 1800 ? 10 : sharedSeconds > 0 ? 5 : 0;
+        sharedSeconds > 0
+            ? Math.min(10, Math.round((sharedSeconds / 1800) * 10))
+            : 0;
 
     return Math.max(
         1,
@@ -169,18 +176,18 @@ export function calculateDuoCompatibility(
 
     let totalSec1 = 0;
     let totalSec2 = 0;
-    const chans1 = new Set<string>();
-    const chans2 = new Set<string>();
+    const chanSec1 = new Map<string, number>();
+    const chanSec2 = new Map<string, number>();
     const channelMap = new Map<string, SessionRow[]>();
 
     for (const s of sessions) {
         const normChan = normalizeChannelName(s.channelName);
         if (s.userId === userId1) {
             totalSec1 += s.durationSec;
-            chans1.add(normChan);
+            chanSec1.set(normChan, (chanSec1.get(normChan) || 0) + s.durationSec);
         } else if (s.userId === userId2) {
             totalSec2 += s.durationSec;
-            chans2.add(normChan);
+            chanSec2.set(normChan, (chanSec2.get(normChan) || 0) + s.durationSec);
         }
         const list = channelMap.get(normChan) || [];
         list.push(s);
@@ -193,7 +200,7 @@ export function calculateDuoCompatibility(
     const commonHoursMap = new Map<number, number>();
 
     for (const [channelName, chanSessions] of channelMap.entries()) {
-        if (!chans1.has(channelName) || !chans2.has(channelName)) {
+        if (!chanSec1.has(channelName) || !chanSec2.has(channelName)) {
             continue;
         }
 
@@ -244,8 +251,8 @@ export function calculateDuoCompatibility(
         totalSec2,
         sharedSeconds,
         privateDuoSeconds,
-        chans1,
-        chans2,
+        chanSec1,
+        chanSec2,
     );
     const { title, description } = getScoreVerdict(score);
 
@@ -258,10 +265,19 @@ export function calculateDuoCompatibility(
 
     let commonHourRange = "Variable";
     if (commonHoursMap.size > 0) {
-        const topHour = Array.from(commonHoursMap.entries()).sort(
-            (a, b) => b[1] - a[1],
-        )[0][0];
-        commonHourRange = `${topHour}h - ${(topHour + 3) % 24}h`;
+        let bestStart = 0;
+        let bestSum = -1;
+        for (let h = 0; h < 24; h++) {
+            const sum =
+                (commonHoursMap.get(h) || 0) +
+                (commonHoursMap.get((h + 1) % 24) || 0) +
+                (commonHoursMap.get((h + 2) % 24) || 0);
+            if (sum > bestSum) {
+                bestSum = sum;
+                bestStart = h;
+            }
+        }
+        commonHourRange = `${bestStart}h - ${(bestStart + 3) % 24}h`;
     }
 
     return {
@@ -292,28 +308,28 @@ export function findBestDuoMatch(userId: string): DuoMatchResult | null {
 
     const userTotals = new Map<string, number>();
     const userNames = new Map<string, string>();
-    const userChans = new Map<string, Set<string>>();
+    const userChanSecs = new Map<string, Map<string, number>>();
     const channelMap = new Map<string, SessionRow[]>();
 
     for (const s of sessions) {
         const normChan = normalizeChannelName(s.channelName);
         userTotals.set(s.userId, (userTotals.get(s.userId) || 0) + s.durationSec);
         userNames.set(s.userId, s.userName);
-        let chans = userChans.get(s.userId);
-        if (!chans) {
-            chans = new Set<string>();
-            userChans.set(s.userId, chans);
+        let chanSecs = userChanSecs.get(s.userId);
+        if (!chanSecs) {
+            chanSecs = new Map<string, number>();
+            userChanSecs.set(s.userId, chanSecs);
         }
-        chans.add(normChan);
+        chanSecs.set(normChan, (chanSecs.get(normChan) || 0) + s.durationSec);
 
         const list = channelMap.get(normChan) || [];
         list.push(s);
         channelMap.set(normChan, list);
     }
 
-    const targetChans = userChans.get(userId);
+    const targetChanSecs = userChanSecs.get(userId);
     const targetTotal = userTotals.get(userId) || 0;
-    if (!targetChans || targetTotal === 0) {
+    if (!targetChanSecs || targetTotal === 0) {
         return null;
     }
 
@@ -321,7 +337,7 @@ export function findBestDuoMatch(userId: string): DuoMatchResult | null {
     const pairPrivateMs = new Map<string, number>();
 
     for (const [channelName, chanSessions] of channelMap.entries()) {
-        if (!targetChans.has(channelName)) {
+        if (!targetChanSecs.has(channelName)) {
             continue;
         }
 
@@ -381,8 +397,8 @@ export function findBestDuoMatch(userId: string): DuoMatchResult | null {
             userTotals.get(candId) || 0,
             sharedSeconds,
             privateDuoSeconds,
-            targetChans,
-            userChans.get(candId) || new Set<string>(),
+            targetChanSecs,
+            userChanSecs.get(candId) || new Map<string, number>(),
         );
         const weight = score * Math.sqrt(sharedSeconds);
 
@@ -411,8 +427,8 @@ export function findBestDuoMatch(userId: string): DuoMatchResult | null {
                     userTotals.get(candId) || 0,
                     sharedSeconds,
                     privateDuoSeconds,
-                    targetChans,
-                    userChans.get(candId) || new Set<string>(),
+                    targetChanSecs,
+                    userChanSecs.get(candId) || new Map<string, number>(),
                 );
                 maxSec = sharedSeconds;
                 bestMatch = {

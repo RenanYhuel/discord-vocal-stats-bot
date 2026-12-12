@@ -161,6 +161,18 @@ export default {
         const achievementsCount = achievementsCountResult?.count || 0;
         const achievementsPercentage = Math.round((achievementsCount / ACHIEVEMENTS.length) * 100);
 
+        const validSessionsRow = db
+            .select({ count: sql<number>`COUNT(*)` })
+            .from(voiceSessions)
+            .where(
+                and(
+                    eq(voiceSessions.userId, target.id),
+                    sql`${voiceSessions.durationSec} >= 10`,
+                ),
+            )
+            .get() as { count: number } | undefined;
+        const validSessionsCount = validSessionsRow?.count || 0;
+
         const badges: string[] = [];
         if (nightSec > statsQuery.totalSec * 0.4) {
             badges.push("🦉 **Hibou de Nuit** (>40% de nuit)");
@@ -168,8 +180,8 @@ export default {
         if (statsQuery.maxSessionSec > 10 * 3600) {
             badges.push("🏃‍♂️ **Marathonien** (Session > 10h)");
         }
-        if (statsQuery.totalSessions > 500) {
-            badges.push("👥 **Habitué** (>500 sessions)");
+        if (validSessionsCount > 500) {
+            badges.push("👥 **Habitué** (>500 sessions ≥ 10s)");
         }
         if (statsQuery.deafSec > statsQuery.totalSec * 0.2) {
             badges.push("Le Sourd (>20% du temps en sourdine)");

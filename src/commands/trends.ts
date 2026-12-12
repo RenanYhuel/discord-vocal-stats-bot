@@ -9,6 +9,7 @@ import {
     getUserRankForYear,
     getUserFavChannelForYear,
     getUserMonthlyBreakdown,
+    getUserActiveMonthsCountForYear,
 } from "../utils/timeQueries";
 import { getYearLockedEmbed } from "../utils/lock2026";
 import { getParisYearChoices } from "../utils/parisTime";
@@ -147,15 +148,22 @@ export default {
 
             const fav2025 = getUserFavChannelForYear(target.id, 2025);
             const fav2026 = getUserFavChannelForYear(target.id, 2026);
+            const months2025 = getUserActiveMonthsCountForYear(target.id, 2025);
+            const months2026 = getUserActiveMonthsCountForYear(target.id, 2026);
+            const avg2025 = months2025 > 0 ? Math.round(t2025 / months2025) : 0;
+            const avg2026 = months2026 > 0 ? Math.round(t2026 / months2026) : 0;
 
             let diffText = "";
             if (t2025 > 0 && t2026 > 0) {
                 const diffSec = t2026 - t2025;
                 const diffPct = Math.round(((t2026 - t2025) / t2025) * 100);
+                const avgDiffPct =
+                    avg2025 > 0 ? Math.round(((avg2026 - avg2025) / avg2025) * 100) : 0;
+                const avgSign = avgDiffPct > 0 ? "+" : "";
                 if (diffSec > 0) {
-                    diffText = `**+${formatDurationStandard(diffSec)}** (+${diffPct}%) par rapport à 2025`;
+                    diffText = `**+${formatDurationStandard(diffSec)}** (+${diffPct}%) sur le total\nMoyenne mensuelle : **${avgSign}${avgDiffPct}%** *(2025 suivi à partir du 31/05)*`;
                 } else if (diffSec < 0) {
-                    diffText = `**-${formatDurationStandard(Math.abs(diffSec))}** (${diffPct}%) par rapport à 2025`;
+                    diffText = `**-${formatDurationStandard(Math.abs(diffSec))}** (${diffPct}%) sur le total\nMoyenne mensuelle : **${avgSign}${avgDiffPct}%** *(2025 suivi à partir du 31/05)*`;
                 } else {
                     diffText = "Temps exactement identique à la seconde près !";
                 }
@@ -180,6 +188,7 @@ export default {
                         name: "Année 2025",
                         value:
                             `• Temps : **${formatDurationStandard(t2025)}**\n` +
+                            `• Moy./mois actif : **${formatDurationStandard(avg2025)}** (${months2025} mois)\n` +
                             `• Rang : **#${rank2025}**\n` +
                             `• Sessions : \`${s2025?.totalSessions || 0}\`\n` +
                             `• QG : **${fav2025?.channelName || "N/A"}**`,
@@ -189,13 +198,14 @@ export default {
                         name: "Année 2026",
                         value:
                             `• Temps : **${formatDurationStandard(t2026)}**\n` +
+                            `• Moy./mois actif : **${formatDurationStandard(avg2026)}** (${months2026} mois)\n` +
                             `• Rang : **#${rank2026}**\n` +
                             `• Sessions : \`${s2026?.totalSessions || 0}\`\n` +
                             `• QG : **${fav2026?.channelName || "N/A"}**`,
                         inline: true,
                     },
                 ])
-                .setFooter({ text: "StatsBot • Comparateur Temporel" })
+                .setFooter({ text: "DVSB • Comparateur Temporel" })
                 .setTimestamp();
 
             await interaction.editReply({ embeds: [embed] });

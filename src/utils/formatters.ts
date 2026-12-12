@@ -1,11 +1,7 @@
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql } from "drizzle-orm";
-
-interface DBChartDay {
-    date: string;
-    total_sec: number;
-}
+import { getParisDateStr } from "./parisTime";
 
 export function formatDurationDetailed(seconds: number): string {
     const d = Math.floor(seconds / (3600 * 24));
@@ -57,25 +53,33 @@ export function generateWeeklyTextChart(userId: string): string {
         });
     }
 
-    const query = db
+    const cutoffIso = new Date(
+        now.getTime() - 8 * 24 * 60 * 60 * 1000,
+    ).toISOString();
+
+    const rows = db
         .select({
-            date: sql<string>`strftime('%Y-%m-%d', datetime(${voiceSessions.joinTime}, '+2 hours'))`,
-            total_sec: sql<number>`SUM(${voiceSessions.durationSec})`,
+            joinTime: voiceSessions.joinTime,
+            durationSec: voiceSessions.durationSec,
         })
         .from(voiceSessions)
         .where(
-            sql`${voiceSessions.userId} = ${userId} AND ${voiceSessions.joinTime} >= ${chartDays[0].dateStr + "T00:00:00.000Z"}`,
+            sql`${voiceSessions.userId} = ${userId} AND ${voiceSessions.joinTime} >= ${cutoffIso}`,
         )
-        .groupBy(
-            sql`strftime('%Y-%m-%d', datetime(${voiceSessions.joinTime}, '+2 hours'))`,
-        )
-        .all() as DBChartDay[];
+        .all() as { joinTime: string; durationSec: number }[];
+
+    const totalsByDay = new Map<string, number>();
+    for (const r of rows) {
+        const startMs = Date.parse(r.joinTime);
+        if (Number.isNaN(startMs)) {
+            continue;
+        }
+        const dayStr = getParisDateStr(new Date(startMs));
+        totalsByDay.set(dayStr, (totalsByDay.get(dayStr) || 0) + r.durationSec);
+    }
 
     chartDays.forEach((day) => {
-        const match = query.find((q) => q.date === day.dateStr);
-        if (match) {
-            day.seconds = match.total_sec;
-        }
+        day.seconds = totalsByDay.get(day.dateStr) || 0;
     });
 
     const maxSec = Math.max(...chartDays.map((d) => d.seconds));

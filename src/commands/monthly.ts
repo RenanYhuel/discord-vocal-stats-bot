@@ -317,6 +317,17 @@ export default {
                     },
                 ]);
 
+            if (stats.deafSec > 0) {
+                const deafPct = Math.round((stats.deafSec / stats.totalSec) * 100);
+                embed.addFields([
+                    {
+                        name: "Actif / Sourdine",
+                        value: `Actif : \`${formatDurationStandard(stats.activeSec)}\` (${100 - deafPct}%) • Sourdine : \`${formatDurationStandard(stats.deafSec)}\` (${deafPct}%)`,
+                        inline: false,
+                    },
+                ]);
+            }
+
             if (favChan) {
                 const pct = Math.round((favChan.totalSec / stats.totalSec) * 100);
                 embed.addFields([
@@ -328,7 +339,7 @@ export default {
                 ]);
             }
 
-            embed.setFooter({ text: `StatsBot • Mensuel ${monthName} ${year}` }).setTimestamp();
+            embed.setFooter({ text: `DVSB • Mensuel ${monthName} ${year}` }).setTimestamp();
 
             await interaction.editReply({ embeds: [embed] });
         }

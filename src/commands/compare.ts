@@ -170,6 +170,34 @@ export default {
         const ratio1 = Math.round((stats1.deafSec / t1) * 100);
         const ratio2 = Math.round((stats2.deafSec / t2) * 100);
 
+        const getValidSessionStats = (userId: string): { count: number; totalSec: number } => {
+            const row = db
+                .select({
+                    count: sql<number>`COUNT(*)`,
+                    totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+                })
+                .from(voiceSessions)
+                .where(
+                    sql`${voiceSessions.userId} = ${userId} AND ${voiceSessions.durationSec} >= 10`,
+                )
+                .get() as { count: number; totalSec: number | null } | undefined;
+            return {
+                count: row?.count || 0,
+                totalSec: row?.totalSec || 0,
+            };
+        };
+
+        const valid1 = getValidSessionStats(u1.id);
+        const valid2 = getValidSessionStats(u2.id);
+        const avgMin1 =
+            valid1.count > 0
+                ? Math.round(valid1.totalSec / valid1.count / 60)
+                : Math.round(t1 / stats1.sessions / 60);
+        const avgMin2 =
+            valid2.count > 0
+                ? Math.round(valid2.totalSec / valid2.count / 60)
+                : Math.round(t2 / stats2.sessions / 60);
+
         const embed = new EmbedBuilder()
             .setTitle("Comparatif de Temps Vocal")
             .setDescription(diffText)
@@ -182,7 +210,7 @@ export default {
                         `**Temps actif :** \`${formatDurationStandard(stats1.activeSec)}\` (${100 - ratio1}%)\n` +
                         `**Sourdine :** \`${formatDurationStandard(stats1.deafSec)}\` (${ratio1}%)\n` +
                         `**Succès débloqués :** \`${achCount1} / ${ACHIEVEMENTS.length}\` (${Math.round((achCount1 / ACHIEVEMENTS.length) * 100)}%)\n` +
-                        `**Sessions :** \`${stats1.sessions}\` (~${Math.round(t1 / stats1.sessions / 60)}m/session)\n` +
+                        `**Sessions :** \`${stats1.sessions}\` (~${avgMin1}m/session)\n` +
                         `**Record d'affilée :** \`${formatDurationStandard(stats1.maxSec)}\`\n` +
                         `**Temps seul :** \`${formatDurationStandard(alone1Sec)}\` (${Math.round((alone1Sec / t1) * 100)}%)\n` +
                         `**Salon favori :** ${favChan1 ? `\`#${favChan1.channelName}\` (${formatDurationStandard(favChan1.totalSec)})` : "Aucun"}\n` +
@@ -196,7 +224,7 @@ export default {
                         `**Temps actif :** \`${formatDurationStandard(stats2.activeSec)}\` (${100 - ratio2}%)\n` +
                         `**Sourdine :** \`${formatDurationStandard(stats2.deafSec)}\` (${ratio2}%)\n` +
                         `**Succès débloqués :** \`${achCount2} / ${ACHIEVEMENTS.length}\` (${Math.round((achCount2 / ACHIEVEMENTS.length) * 100)}%)\n` +
-                        `**Sessions :** \`${stats2.sessions}\` (~${Math.round(t2 / stats2.sessions / 60)}m/session)\n` +
+                        `**Sessions :** \`${stats2.sessions}\` (~${avgMin2}m/session)\n` +
                         `**Record d'affilée :** \`${formatDurationStandard(stats2.maxSec)}\`\n` +
                         `**Temps seul :** \`${formatDurationStandard(alone2Sec)}\` (${Math.round((alone2Sec / t2) * 100)}%)\n` +
                         `**Salon favori :** ${favChan2 ? `\`#${favChan2.channelName}\` (${formatDurationStandard(favChan2.totalSec)})` : "Aucun"}\n` +
