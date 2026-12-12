@@ -9,6 +9,7 @@ import { getYearlyLeaderboard, getYearlyServerOverview } from "../utils/timeQuer
 import { getPeakGatherings } from "../utils/peakQueries";
 import { getTopAloneUsers } from "../utils/overlapQueries";
 import { getOverlapSecondsInParisHourRange } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 
 interface DBLeaderboardRow {
     userId: string;
@@ -211,7 +212,7 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
     const top10 = leaderboard.slice(0, 10);
     const top3 = leaderboard.slice(0, 3);
 
-    const topChannels = db
+    const topChannelRows = db
         .select({
             channelName: voiceSessions.channelName,
             totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
@@ -219,9 +220,17 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
         .from(voiceSessions)
         .where(sql`strftime('%Y', ${voiceSessions.joinTime}) = ${yearStr}`)
         .groupBy(voiceSessions.channelName)
-        .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-        .limit(3)
         .all() as { channelName: string; totalSec: number }[];
+
+    const topChannelTotals = new Map<string, number>();
+    for (const r of topChannelRows) {
+        const norm = normalizeChannelName(r.channelName);
+        topChannelTotals.set(norm, (topChannelTotals.get(norm) || 0) + r.totalSec);
+    }
+    const topChannels = Array.from(topChannelTotals.entries())
+        .map(([channelName, totalSec]) => ({ channelName, totalSec }))
+        .sort((a, b) => b.totalSec - a.totalSec)
+        .slice(0, 3);
 
     const yearSessions = db
         .select({

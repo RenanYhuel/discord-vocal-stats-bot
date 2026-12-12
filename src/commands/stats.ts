@@ -14,6 +14,7 @@ import { sql, eq, and, desc } from "drizzle-orm";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
 import { getUserStreak } from "../utils/streakQueries";
 import { getOverlapSecondsInParisHourRange } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 
 interface DBStatsQuery {
     totalSec: number | null;
@@ -82,7 +83,7 @@ export default {
 
         const rank = rankQuery ? rankQuery.rank : 99;
 
-        const favoriteChan = db
+        const favChanRows = db
             .select({
                 channelName: voiceSessions.channelName,
                 totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
@@ -90,9 +91,19 @@ export default {
             .from(voiceSessions)
             .where(eq(voiceSessions.userId, target.id))
             .groupBy(voiceSessions.channelName)
-            .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-            .limit(1)
-            .get() as DBFavoriteChan | undefined;
+            .all() as DBFavoriteChan[];
+
+        const favChanTotals = new Map<string, number>();
+        for (const r of favChanRows) {
+            const norm = normalizeChannelName(r.channelName);
+            favChanTotals.set(norm, (favChanTotals.get(norm) || 0) + r.totalSec);
+        }
+        const bestFavChan = Array.from(favChanTotals.entries()).sort(
+            (a, b) => b[1] - a[1],
+        )[0];
+        const favoriteChan: DBFavoriteChan | undefined = bestFavChan
+            ? { channelName: bestFavChan[0], totalSec: bestFavChan[1] }
+            : undefined;
 
         const userSessions = db
             .select({

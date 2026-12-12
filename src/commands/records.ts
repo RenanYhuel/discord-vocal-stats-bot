@@ -9,6 +9,7 @@ import { formatDurationDetailed } from "../utils/formatters";
 import { voiceSessions, userAchievements } from "../database/schema";
 import { sql } from "drizzle-orm";
 import { getParisDayOfWeek, getParisMonth } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 
 interface DBMaxSessionQuery {
     userId: string;
@@ -76,16 +77,26 @@ export default {
                 .limit(1)
                 .get() as DBTopDayQuery | undefined;
 
-            const topChan = db
+            const topChanRows = db
                 .select({
                     channelName: voiceSessions.channelName,
                     totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
                 })
                 .from(voiceSessions)
                 .groupBy(voiceSessions.channelName)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBTopChanQuery | undefined;
+                .all() as DBTopChanQuery[];
+
+            const topChanTotals = new Map<string, number>();
+            for (const r of topChanRows) {
+                const norm = normalizeChannelName(r.channelName);
+                topChanTotals.set(norm, (topChanTotals.get(norm) || 0) + r.totalSec);
+            }
+            const bestTopChan = Array.from(topChanTotals.entries()).sort(
+                (a, b) => b[1] - a[1],
+            )[0];
+            const topChan: DBTopChanQuery | undefined = bestTopChan
+                ? { channelName: bestTopChan[0], totalSec: bestTopChan[1] }
+                : undefined;
 
             const topMonth = db
                 .select({
@@ -187,10 +198,11 @@ export default {
                 { start: number; end: number }[]
             > = {};
             allSessions.forEach((s) => {
-                if (!chanIntervals[s.channelName]) {
-                    chanIntervals[s.channelName] = [];
+                const normChan = normalizeChannelName(s.channelName);
+                if (!chanIntervals[normChan]) {
+                    chanIntervals[normChan] = [];
                 }
-                chanIntervals[s.channelName].push({
+                chanIntervals[normChan].push({
                     start: parseInt(s.start),
                     end: parseInt(s.end),
                 });

@@ -8,6 +8,7 @@ import { formatDurationStandard } from "../utils/formatters";
 import { voiceSessions, userAchievements } from "../database/schema";
 import { sql, eq } from "drizzle-orm";
 import { getOverlapSecondsInParisHourRange } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
 import {
     getPairOverlapStats,
@@ -89,29 +90,29 @@ export default {
             return;
         }
 
-        const favChan1 = db
-            .select({
-                channelName: voiceSessions.channelName,
-                totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-            })
-            .from(voiceSessions)
-            .where(eq(voiceSessions.userId, u1.id))
-            .groupBy(voiceSessions.channelName)
-            .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-            .limit(1)
-            .get() as DBFavoriteChan | undefined;
+        const getFavoriteChannel = (userId: string): DBFavoriteChan | undefined => {
+            const rows = db
+                .select({
+                    channelName: voiceSessions.channelName,
+                    totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+                })
+                .from(voiceSessions)
+                .where(eq(voiceSessions.userId, userId))
+                .groupBy(voiceSessions.channelName)
+                .all() as DBFavoriteChan[];
+            const totals = new Map<string, number>();
+            for (const r of rows) {
+                const norm = normalizeChannelName(r.channelName);
+                totals.set(norm, (totals.get(norm) || 0) + r.totalSec);
+            }
+            const best = Array.from(totals.entries()).sort(
+                (a, b) => b[1] - a[1],
+            )[0];
+            return best ? { channelName: best[0], totalSec: best[1] } : undefined;
+        };
 
-        const favChan2 = db
-            .select({
-                channelName: voiceSessions.channelName,
-                totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-            })
-            .from(voiceSessions)
-            .where(eq(voiceSessions.userId, u2.id))
-            .groupBy(voiceSessions.channelName)
-            .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-            .limit(1)
-            .get() as DBFavoriteChan | undefined;
+        const favChan1 = getFavoriteChannel(u1.id);
+        const favChan2 = getFavoriteChannel(u2.id);
 
         const getNightSeconds = (userId: string): number => {
             const rows = db

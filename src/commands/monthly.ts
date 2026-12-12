@@ -12,6 +12,7 @@ import {
     DBTimeLeaderboardRow,
 } from "../utils/timeQueries";
 import { getParisYearChoices } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql, eq, and } from "drizzle-orm";
@@ -266,7 +267,7 @@ export default {
 
             const rank = rankRow ? rankRow.rank : 99;
 
-            const favChan = db
+            const favChanRows = db
                 .select({
                     channelName: voiceSessions.channelName,
                     totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
@@ -279,9 +280,19 @@ export default {
                     )
                 )
                 .groupBy(voiceSessions.channelName)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as { channelName: string; totalSec: number } | undefined;
+                .all() as { channelName: string; totalSec: number }[];
+
+            const favChanTotals = new Map<string, number>();
+            for (const r of favChanRows) {
+                const norm = normalizeChannelName(r.channelName);
+                favChanTotals.set(norm, (favChanTotals.get(norm) || 0) + r.totalSec);
+            }
+            const bestFav = Array.from(favChanTotals.entries()).sort(
+                (a, b) => b[1] - a[1],
+            )[0];
+            const favChan = bestFav
+                ? { channelName: bestFav[0], totalSec: bestFav[1] }
+                : undefined;
 
             const embed = new EmbedBuilder()
                 .setTitle(`Bilan Mensuel : ${monthName} ${year} - ${target.username}`)

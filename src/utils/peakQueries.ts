@@ -1,6 +1,7 @@
 import db from "../database/db";
 import { voiceSessions, voiceCurrent } from "../database/schema";
-import { sql, and, eq } from "drizzle-orm";
+import { sql, and } from "drizzle-orm";
+import { normalizeChannelName } from "./channelAliases";
 
 export interface PeakGathering {
     channelName: string;
@@ -48,10 +49,6 @@ export function getPeakGatherings(
         );
     }
 
-    if (options.channelName) {
-        conditions.push(eq(voiceSessions.channelName, options.channelName));
-    }
-
     let sessions = db
         .select({
             userId: voiceSessions.userId,
@@ -67,21 +64,7 @@ export function getPeakGatherings(
         .all() as DBVoiceSessionRow[];
 
     if (options.includeActive) {
-        const activeConditions = [];
-        if (options.channelName) {
-            activeConditions.push(
-                eq(voiceCurrent.channelName, options.channelName),
-            );
-        }
-        const activeRows = db
-            .select()
-            .from(voiceCurrent)
-            .where(
-                activeConditions.length > 0
-                    ? and(...activeConditions)
-                    : undefined,
-            )
-            .all();
+        const activeRows = db.select().from(voiceCurrent).all();
 
         const now = new Date();
         const nowIso = now.toISOString();
@@ -111,10 +94,17 @@ export function getPeakGatherings(
     }
 
     const channelMap = new Map<string, DBVoiceSessionRow[]>();
+    const targetNormChannel = options.channelName
+        ? normalizeChannelName(options.channelName)
+        : null;
     for (const session of sessions) {
-        const list = channelMap.get(session.channelName) || [];
+        const normName = normalizeChannelName(session.channelName);
+        if (targetNormChannel && normName !== targetNormChannel) {
+            continue;
+        }
+        const list = channelMap.get(normName) || [];
         list.push(session);
-        channelMap.set(session.channelName, list);
+        channelMap.set(normName, list);
     }
 
     const GRACE_PERIOD_MS = 5 * 60 * 1000;

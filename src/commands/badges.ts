@@ -13,6 +13,7 @@ import {
     getOverlapSecondsInParisHourRange,
     getParisDayOfWeek,
 } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 
 interface DBBadgeQuerySimple {
     userId: string;
@@ -89,12 +90,22 @@ export default {
             const jumpCounts = new Map<string, number>();
             const channelMap = new Map<string, typeof allSessions>();
 
+            const uniqueChansByUser = new Map<string, Set<string>>();
+
             for (const s of allSessions) {
+                const normChan = normalizeChannelName(s.channelName);
                 const startMs = Date.parse(s.joinTime);
                 const endMs = Date.parse(s.leaveTime);
                 if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
                     continue;
                 }
+
+                let userChans = uniqueChansByUser.get(s.userId);
+                if (!userChans) {
+                    userChans = new Set<string>();
+                    uniqueChansByUser.set(s.userId, userChans);
+                }
+                userChans.add(normChan);
 
                 const nSec = getOverlapSecondsInParisHourRange(startMs, endMs, 0, 6);
                 if (nSec > 0) {
@@ -109,19 +120,19 @@ export default {
                 const prev = lastLeaveByUser.get(s.userId);
                 if (prev) {
                     const gapMs = startMs - prev.time;
-                    if (gapMs >= 0 && gapMs <= 15 * 60 * 1000 && prev.channel !== s.channelName) {
+                    if (gapMs >= 0 && gapMs <= 15 * 60 * 1000 && prev.channel !== normChan) {
                         jumpCounts.set(s.userId, (jumpCounts.get(s.userId) || 0) + 1);
                     } else if (gapMs >= 0 && gapMs <= 5 * 60 * 1000) {
                         jumpCounts.set(s.userId, (jumpCounts.get(s.userId) || 0) + 1);
                     }
                 }
                 if (!prev || endMs > prev.time) {
-                    lastLeaveByUser.set(s.userId, { time: endMs, channel: s.channelName });
+                    lastLeaveByUser.set(s.userId, { time: endMs, channel: normChan });
                 }
 
-                const list = channelMap.get(s.channelName) || [];
+                const list = channelMap.get(normChan) || [];
                 list.push(s);
-                channelMap.set(s.channelName, list);
+                channelMap.set(normChan, list);
             }
 
             const groupTotalsMs = new Map<string, number>();
@@ -191,16 +202,12 @@ export default {
                 ? { userId: topMorningEntry.userId, morningSec: topMorningEntry.value }
                 : undefined;
 
-            const topCameleon = db
-                .select({
-                    userId: voiceSessions.userId,
-                    uniqueChans: sql<number>`COUNT(DISTINCT ${voiceSessions.channelName})`,
-                })
-                .from(voiceSessions)
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`COUNT(DISTINCT ${voiceSessions.channelName}) DESC`)
-                .limit(1)
-                .get() as DBBadgeQueryUnique | undefined;
+            let topCameleon: DBBadgeQueryUnique | undefined;
+            for (const [userId, chans] of uniqueChansByUser.entries()) {
+                if (!topCameleon || chans.size > topCameleon.uniqueChans) {
+                    topCameleon = { userId, uniqueChans: chans.size };
+                }
+            }
 
             const topLone = db
                 .select({

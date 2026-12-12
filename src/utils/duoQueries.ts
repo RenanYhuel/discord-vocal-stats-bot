@@ -2,6 +2,7 @@ import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql } from "drizzle-orm";
 import { getParisHour } from "./parisTime";
+import { normalizeChannelName } from "./channelAliases";
 
 export interface DuoCompatibilityResult {
     score: number;
@@ -173,16 +174,17 @@ export function calculateDuoCompatibility(
     const channelMap = new Map<string, SessionRow[]>();
 
     for (const s of sessions) {
+        const normChan = normalizeChannelName(s.channelName);
         if (s.userId === userId1) {
             totalSec1 += s.durationSec;
-            chans1.add(s.channelName);
+            chans1.add(normChan);
         } else if (s.userId === userId2) {
             totalSec2 += s.durationSec;
-            chans2.add(s.channelName);
+            chans2.add(normChan);
         }
-        const list = channelMap.get(s.channelName) || [];
+        const list = channelMap.get(normChan) || [];
         list.push(s);
-        channelMap.set(s.channelName, list);
+        channelMap.set(normChan, list);
     }
 
     let sharedMs = 0;
@@ -294,6 +296,7 @@ export function findBestDuoMatch(userId: string): DuoMatchResult | null {
     const channelMap = new Map<string, SessionRow[]>();
 
     for (const s of sessions) {
+        const normChan = normalizeChannelName(s.channelName);
         userTotals.set(s.userId, (userTotals.get(s.userId) || 0) + s.durationSec);
         userNames.set(s.userId, s.userName);
         let chans = userChans.get(s.userId);
@@ -301,11 +304,11 @@ export function findBestDuoMatch(userId: string): DuoMatchResult | null {
             chans = new Set<string>();
             userChans.set(s.userId, chans);
         }
-        chans.add(s.channelName);
+        chans.add(normChan);
 
-        const list = channelMap.get(s.channelName) || [];
+        const list = channelMap.get(normChan) || [];
         list.push(s);
-        channelMap.set(s.channelName, list);
+        channelMap.set(normChan, list);
     }
 
     const targetChans = userChans.get(userId);

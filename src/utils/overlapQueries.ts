@@ -1,6 +1,7 @@
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql, and, eq } from "drizzle-orm";
+import { normalizeChannelName } from "./channelAliases";
 
 interface SessionRow {
     userId: string;
@@ -60,9 +61,10 @@ function fetchSessions(year?: number, channelNames?: string[]): SessionRow[] {
 function groupByChannel(sessions: SessionRow[]): Map<string, SessionRow[]> {
     const map = new Map<string, SessionRow[]>();
     for (const s of sessions) {
-        const list = map.get(s.channelName) || [];
+        const key = normalizeChannelName(s.channelName);
+        const list = map.get(key) || [];
         list.push(s);
-        map.set(s.channelName, list);
+        map.set(key, list);
     }
     return map;
 }

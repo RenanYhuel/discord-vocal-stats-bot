@@ -1,12 +1,13 @@
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
-import { eq, sql, and } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import {
     getParisDateStr,
     getPreviousParisDateStr,
     getParisDateRange,
     getParisDayOfWeek,
 } from "./parisTime";
+import { normalizeChannelName } from "./channelAliases";
 
 export interface UserStreakData {
     currentStreak: number;
@@ -132,32 +133,48 @@ export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
         return { currentStreak: 0, bestStreak: 0 };
     }
 
+    const s2 = db
+        .select({
+            channelName: voiceSessions.channelName,
+            joinTime: voiceSessions.joinTime,
+            leaveTime: voiceSessions.leaveTime,
+        })
+        .from(voiceSessions)
+        .where(eq(voiceSessions.userId, userId2))
+        .all();
+
+    if (s2.length === 0) {
+        return { currentStreak: 0, bestStreak: 0 };
+    }
+
+    const s2ByChannel = new Map<string, { join: number; leave: number }[]>();
+    for (const row of s2) {
+        const norm = normalizeChannelName(row.channelName);
+        const list = s2ByChannel.get(norm) || [];
+        list.push({
+            join: Date.parse(row.joinTime),
+            leave: Date.parse(row.leaveTime),
+        });
+        s2ByChannel.set(norm, list);
+    }
+
     const commonDays = new Set<string>();
 
     for (const session of s1) {
-        const overlaps = db
-            .select({
-                joinTime: voiceSessions.joinTime,
-                leaveTime: voiceSessions.leaveTime,
-            })
-            .from(voiceSessions)
-            .where(
-                and(
-                    eq(voiceSessions.userId, userId2),
-                    eq(voiceSessions.channelName, session.channelName),
-                    sql`${voiceSessions.joinTime} < ${session.leaveTime}`,
-                    sql`${voiceSessions.leaveTime} > ${session.joinTime}`
-                )
-            )
-            .all();
+        const norm = normalizeChannelName(session.channelName);
+        const candidates = s2ByChannel.get(norm);
+        if (!candidates) {
+            continue;
+        }
+        const sJoin = Date.parse(session.joinTime);
+        const sLeave = Date.parse(session.leaveTime);
 
-        for (const o of overlaps) {
-            const sJoin = Date.parse(session.joinTime);
-            const sLeave = Date.parse(session.leaveTime);
-            const oJoin = Date.parse(o.joinTime);
-            const oLeave = Date.parse(o.leaveTime);
-            const overlapStart = Math.max(sJoin, oJoin);
-            const overlapEnd = Math.min(sLeave, oLeave);
+        for (const o of candidates) {
+            if (o.join >= sLeave || o.leave <= sJoin) {
+                continue;
+            }
+            const overlapStart = Math.max(sJoin, o.join);
+            const overlapEnd = Math.min(sLeave, o.leave);
             const diffSec = Math.floor((overlapEnd - overlapStart) / 1000);
 
             if (diffSec >= 30) {

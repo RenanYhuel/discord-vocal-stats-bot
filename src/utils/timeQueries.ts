@@ -1,6 +1,7 @@
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql, eq, and } from "drizzle-orm";
+import { normalizeChannelName } from "./channelAliases";
 
 export interface DBTimeUserStats {
     totalSec: number | null;
@@ -78,7 +79,7 @@ export function getUserRankForYear(userId: string, year: number): number {
 
 export function getUserFavChannelForYear(userId: string, year: number): DBTimeFavChan | undefined {
     const yearStr = String(year);
-    return db
+    const rows = db
         .select({
             channelName: voiceSessions.channelName,
             totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
@@ -91,9 +92,20 @@ export function getUserFavChannelForYear(userId: string, year: number): DBTimeFa
             )
         )
         .groupBy(voiceSessions.channelName)
-        .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-        .limit(1)
-        .get() as DBTimeFavChan | undefined;
+        .all() as DBTimeFavChan[];
+
+    if (rows.length === 0) {
+        return undefined;
+    }
+
+    const totals = new Map<string, number>();
+    for (const r of rows) {
+        const norm = normalizeChannelName(r.channelName);
+        totals.set(norm, (totals.get(norm) || 0) + r.totalSec);
+    }
+
+    const best = Array.from(totals.entries()).sort((a, b) => b[1] - a[1])[0];
+    return best ? { channelName: best[0], totalSec: best[1] } : undefined;
 }
 
 export function getUserBestDayForYear(userId: string, year: number): DBBestDay | undefined {
@@ -288,7 +300,7 @@ export function getYearlyServerOverview(year: number): {
         totalSessions: number;
     } | undefined;
 
-    const topChan = db
+    const yearChanRows = db
         .select({
             channelName: voiceSessions.channelName,
             totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
@@ -296,9 +308,19 @@ export function getYearlyServerOverview(year: number): {
         .from(voiceSessions)
         .where(sql`strftime('%Y', ${voiceSessions.joinTime}) = ${yearStr}`)
         .groupBy(voiceSessions.channelName)
-        .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-        .limit(1)
-        .get() as { channelName: string; totalSec: number } | undefined;
+        .all() as { channelName: string; totalSec: number }[];
+
+    const yearChanTotals = new Map<string, number>();
+    for (const r of yearChanRows) {
+        const norm = normalizeChannelName(r.channelName);
+        yearChanTotals.set(norm, (yearChanTotals.get(norm) || 0) + r.totalSec);
+    }
+    const topChanEntry = Array.from(yearChanTotals.entries()).sort(
+        (a, b) => b[1] - a[1],
+    )[0];
+    const topChan = topChanEntry
+        ? { channelName: topChanEntry[0], totalSec: topChanEntry[1] }
+        : undefined;
 
     const busiestDayRow = db
         .select({
