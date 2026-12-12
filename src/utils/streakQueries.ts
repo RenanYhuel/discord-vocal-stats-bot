@@ -1,6 +1,12 @@
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { eq, sql, and } from "drizzle-orm";
+import {
+    getParisDateStr,
+    getPreviousParisDateStr,
+    getParisDateRange,
+    getParisDayOfWeek,
+} from "./parisTime";
 
 export interface UserStreakData {
     currentStreak: number;
@@ -27,32 +33,36 @@ export interface DuoStreakLeaderboardRow {
     streak: number;
 }
 
-function getParisDateString(d: Date): string {
-    return d.toLocaleDateString("fr-CA", { timeZone: "Europe/Paris" });
-}
-
-function getPreviousDayDateString(dateStr: string): string {
-    const d = new Date(dateStr + "T12:00:00Z");
-    d.setUTCDate(d.getUTCDate() - 1);
-    return getParisDateString(d);
-}
-
 export function getUserStreak(userId: string): UserStreakData {
     const rows = db
         .select({
-            dateStr: sql<string>`strftime('%Y-%m-%d', datetime(${voiceSessions.joinTime}, '+2 hours'))`,
+            joinTime: voiceSessions.joinTime,
+            leaveTime: voiceSessions.leaveTime,
         })
         .from(voiceSessions)
         .where(eq(voiceSessions.userId, userId))
-        .groupBy(sql`strftime('%Y-%m-%d', datetime(${voiceSessions.joinTime}, '+2 hours'))`)
-        .orderBy(sql`strftime('%Y-%m-%d', datetime(${voiceSessions.joinTime}, '+2 hours')) ASC`)
-        .all() as { dateStr: string }[];
+        .all() as { joinTime: string; leaveTime: string }[];
 
     if (rows.length === 0) {
         return { currentStreak: 0, bestStreak: 0, recentDays: [] };
     }
 
-    const uniqueDays = new Set(rows.map((r) => r.dateStr));
+    const uniqueDays = new Set<string>();
+    for (const r of rows) {
+        const start = Date.parse(r.joinTime);
+        const end = Date.parse(r.leaveTime);
+        if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+            continue;
+        }
+        for (const day of getParisDateRange(start, end)) {
+            uniqueDays.add(day);
+        }
+    }
+
+    if (uniqueDays.size === 0) {
+        return { currentStreak: 0, bestStreak: 0, recentDays: [] };
+    }
+
     const sortedDays = Array.from(uniqueDays).sort();
 
     let bestStreak = 0;
@@ -63,7 +73,7 @@ export function getUserStreak(userId: string): UserStreakData {
         if (!prevDay) {
             tempStreak = 1;
         } else {
-            const expectedPrev = getPreviousDayDateString(d);
+            const expectedPrev = getPreviousParisDateStr(d);
             if (prevDay === expectedPrev) {
                 tempStreak++;
             } else {
@@ -76,8 +86,8 @@ export function getUserStreak(userId: string): UserStreakData {
         prevDay = d;
     }
 
-    const todayParis = getParisDateString(new Date());
-    const yesterdayParis = getPreviousDayDateString(todayParis);
+    const todayParis = getParisDateStr(new Date());
+    const yesterdayParis = getPreviousParisDateStr(todayParis);
 
     let currentStreak = 0;
     let checkDate = uniqueDays.has(todayParis) ? todayParis : (uniqueDays.has(yesterdayParis) ? yesterdayParis : null);
@@ -85,7 +95,7 @@ export function getUserStreak(userId: string): UserStreakData {
     if (checkDate) {
         while (uniqueDays.has(checkDate)) {
             currentStreak++;
-            checkDate = getPreviousDayDateString(checkDate);
+            checkDate = getPreviousParisDateStr(checkDate);
         }
     }
 
@@ -95,8 +105,8 @@ export function getUserStreak(userId: string): UserStreakData {
 
     for (let i = 6; i >= 0; i--) {
         const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-        const dStr = getParisDateString(d);
-        const dayLabel = dayNames[d.getDay()];
+        const dStr = getParisDateStr(d);
+        const dayLabel = dayNames[getParisDayOfWeek(d)];
         recentDays.push({
             dateStr: dStr,
             dayLabel,
@@ -110,6 +120,7 @@ export function getUserStreak(userId: string): UserStreakData {
 export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
     const s1 = db
         .select({
+            channelName: voiceSessions.channelName,
             joinTime: voiceSessions.joinTime,
             leaveTime: voiceSessions.leaveTime,
         })
@@ -133,6 +144,7 @@ export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
             .where(
                 and(
                     eq(voiceSessions.userId, userId2),
+                    eq(voiceSessions.channelName, session.channelName),
                     sql`${voiceSessions.joinTime} < ${session.leaveTime}`,
                     sql`${voiceSessions.leaveTime} > ${session.joinTime}`
                 )
@@ -140,15 +152,18 @@ export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
             .all();
 
         for (const o of overlaps) {
-            const sJoin = new Date(session.joinTime).getTime();
-            const sLeave = new Date(session.leaveTime).getTime();
-            const oJoin = new Date(o.joinTime).getTime();
-            const oLeave = new Date(o.leaveTime).getTime();
-            const diffSec = Math.floor((Math.min(sLeave, oLeave) - Math.max(sJoin, oJoin)) / 1000);
+            const sJoin = Date.parse(session.joinTime);
+            const sLeave = Date.parse(session.leaveTime);
+            const oJoin = Date.parse(o.joinTime);
+            const oLeave = Date.parse(o.leaveTime);
+            const overlapStart = Math.max(sJoin, oJoin);
+            const overlapEnd = Math.min(sLeave, oLeave);
+            const diffSec = Math.floor((overlapEnd - overlapStart) / 1000);
 
             if (diffSec >= 30) {
-                const dateParis = getParisDateString(new Date(Math.max(sJoin, oJoin)));
-                commonDays.add(dateParis);
+                for (const day of getParisDateRange(overlapStart, overlapEnd)) {
+                    commonDays.add(day);
+                }
             }
         }
     }
@@ -166,7 +181,7 @@ export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
         if (!prevDay) {
             tempStreak = 1;
         } else {
-            const expectedPrev = getPreviousDayDateString(d);
+            const expectedPrev = getPreviousParisDateStr(d);
             if (prevDay === expectedPrev) {
                 tempStreak++;
             } else {
@@ -179,8 +194,8 @@ export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
         prevDay = d;
     }
 
-    const todayParis = getParisDateString(new Date());
-    const yesterdayParis = getPreviousDayDateString(todayParis);
+    const todayParis = getParisDateStr(new Date());
+    const yesterdayParis = getPreviousParisDateStr(todayParis);
 
     let currentStreak = 0;
     let checkDate = commonDays.has(todayParis) ? todayParis : (commonDays.has(yesterdayParis) ? yesterdayParis : null);
@@ -188,7 +203,7 @@ export function getDuoStreak(userId1: string, userId2: string): DuoStreakData {
     if (checkDate) {
         while (commonDays.has(checkDate)) {
             currentStreak++;
-            checkDate = getPreviousDayDateString(checkDate);
+            checkDate = getPreviousParisDateStr(checkDate);
         }
     }
 

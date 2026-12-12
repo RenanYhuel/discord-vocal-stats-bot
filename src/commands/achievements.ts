@@ -91,7 +91,7 @@ export default {
                 .from(voiceSessions)
                 .get() as { count: number } | undefined;
 
-            const totalUsers = totalUsersResult?.count || 1;
+            const totalUsers = totalUsersResult?.count || 0;
 
             const unlockedTotalResult = db
                 .select({
@@ -210,11 +210,15 @@ export default {
                 const isUnlocked = unlockedMap.has(a.id);
                 if (categories[a.category as keyof typeof categories]) {
                     categories[a.category as keyof typeof categories].total++;
-                    if (isUnlocked) categories[a.category as keyof typeof categories].unlocked++;
+                    if (isUnlocked) {
+                        categories[a.category as keyof typeof categories].unlocked++;
+                    }
                 }
                 if (difficulties[a.difficulty]) {
                     difficulties[a.difficulty].total++;
-                    if (isUnlocked) difficulties[a.difficulty].unlocked++;
+                    if (isUnlocked) {
+                        difficulties[a.difficulty].unlocked++;
+                    }
                 }
             });
 
@@ -265,17 +269,23 @@ export default {
             .setTimestamp();
 
         let descriptionText = "";
-        listToShow.forEach((a) => {
+        let truncated = false;
+        for (const a of listToShow) {
             const isUnlocked = unlockedMap.has(a.id);
             const status = isUnlocked ? "[x]" : "[ ]";
             const dateStr = isUnlocked
                 ? ` (Obtenu le ${new Date(unlockedMap.get(a.id)!).toLocaleDateString("fr-FR")})`
                 : "";
-            descriptionText += `**${status} ${a.title}** (${a.difficulty})${dateStr}\n*${a.description}*\n\n`;
-        });
+            const entry = `**${status} ${a.title}** (${a.difficulty})${dateStr}\n*${a.description}*\n\n`;
+            if (descriptionText.length + entry.length > 3950) {
+                truncated = true;
+                break;
+            }
+            descriptionText += entry;
+        }
 
-        if (descriptionText.length > 4000) {
-            descriptionText = descriptionText.substring(0, 3950) + "... (trop de succès à afficher, filtrez par catégorie)";
+        if (truncated) {
+            descriptionText += "... (trop de succès à afficher, filtrez par catégorie)";
         }
 
         embed.setDescription(descriptionText || "Aucun succès dans cette catégorie.");

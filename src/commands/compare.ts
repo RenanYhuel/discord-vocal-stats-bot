@@ -6,7 +6,8 @@ import {
 import db from "../database/db";
 import { formatDurationStandard } from "../utils/formatters";
 import { voiceSessions, userAchievements } from "../database/schema";
-import { sql, eq, and } from "drizzle-orm";
+import { sql, eq } from "drizzle-orm";
+import { getOverlapSecondsInParisHourRange } from "../utils/parisTime";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
 import {
     getPairOverlapStats,
@@ -112,33 +113,29 @@ export default {
             .limit(1)
             .get() as DBFavoriteChan | undefined;
 
-        const night1 = db
-            .select({
-                nightSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-            })
-            .from(voiceSessions)
-            .where(
-                and(
-                    eq(voiceSessions.userId, u1.id),
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '00'`,
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '06'`,
-                ),
-            )
-            .get() as { nightSec: number | null } | undefined;
+        const getNightSeconds = (userId: string): number => {
+            const rows = db
+                .select({
+                    joinTime: voiceSessions.joinTime,
+                    leaveTime: voiceSessions.leaveTime,
+                })
+                .from(voiceSessions)
+                .where(eq(voiceSessions.userId, userId))
+                .all() as { joinTime: string; leaveTime: string }[];
+            let total = 0;
+            for (const r of rows) {
+                total += getOverlapSecondsInParisHourRange(
+                    Date.parse(r.joinTime),
+                    Date.parse(r.leaveTime),
+                    0,
+                    6,
+                );
+            }
+            return total;
+        };
 
-        const night2 = db
-            .select({
-                nightSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-            })
-            .from(voiceSessions)
-            .where(
-                and(
-                    eq(voiceSessions.userId, u2.id),
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '00'`,
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '06'`,
-                ),
-            )
-            .get() as { nightSec: number | null } | undefined;
+        const n1 = getNightSeconds(u1.id);
+        const n2 = getNightSeconds(u2.id);
 
         const { commonSec, privateDuoSec } = getPairOverlapStats(u1.id, u2.id);
         const alone1Sec = getUserAloneSeconds(u1.id);
@@ -158,9 +155,6 @@ export default {
 
         const achCount1 = achCount1Result?.count || 0;
         const achCount2 = achCount2Result?.count || 0;
-
-        const n1 = night1?.nightSec || 0;
-        const n2 = night2?.nightSec || 0;
 
         const t1 = stats1.totalSec;
         const t2 = stats2.totalSec;

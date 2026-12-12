@@ -13,6 +13,7 @@ import { voiceSessions, leaderboardSnapshots, userAchievements } from "../databa
 import { sql, eq, and, desc } from "drizzle-orm";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
 import { getUserStreak } from "../utils/streakQueries";
+import { getOverlapSecondsInParisHourRange } from "../utils/parisTime";
 
 interface DBStatsQuery {
     totalSec: number | null;
@@ -93,22 +94,25 @@ export default {
             .limit(1)
             .get() as DBFavoriteChan | undefined;
 
-        const nightQuery = db
+        const userSessions = db
             .select({
-                nightSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+                joinTime: voiceSessions.joinTime,
+                leaveTime: voiceSessions.leaveTime,
             })
             .from(voiceSessions)
-            .where(
-                and(
-                    eq(voiceSessions.userId, target.id),
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '00'`,
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '06'`,
-                ),
-            )
-            .get() as { nightSec: number | null } | undefined;
+            .where(eq(voiceSessions.userId, target.id))
+            .all() as { joinTime: string; leaveTime: string }[];
 
-        const nightSec = nightQuery?.nightSec || 0;
-        const daySec = statsQuery.totalSec - nightSec;
+        let nightSec = 0;
+        for (const s of userSessions) {
+            nightSec += getOverlapSecondsInParisHourRange(
+                Date.parse(s.joinTime),
+                Date.parse(s.leaveTime),
+                0,
+                6,
+            );
+        }
+        const daySec = Math.max(0, statsQuery.totalSec - nightSec);
 
         let trendText = "Stable";
         const snapshots = db

@@ -8,6 +8,7 @@ import { sql, eq, desc, and } from "drizzle-orm";
 import { getYearlyLeaderboard, getYearlyServerOverview } from "../utils/timeQueries";
 import { getPeakGatherings } from "../utils/peakQueries";
 import { getTopAloneUsers } from "../utils/overlapQueries";
+import { getOverlapSecondsInParisHourRange } from "../utils/parisTime";
 
 interface DBLeaderboardRow {
     userId: string;
@@ -222,23 +223,51 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
         .limit(3)
         .all() as { channelName: string; totalSec: number }[];
 
-    const nightOwl = db
+    const yearSessions = db
         .select({
             userId: voiceSessions.userId,
             userName: voiceSessions.userName,
-            totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+            joinTime: voiceSessions.joinTime,
+            leaveTime: voiceSessions.leaveTime,
         })
         .from(voiceSessions)
         .where(
             and(
+                sql`${voiceSessions.durationSec} > 0`,
                 sql`strftime('%Y', ${voiceSessions.joinTime}) = ${yearStr}`,
-                sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '00' AND strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '06'`,
             ),
         )
-        .groupBy(voiceSessions.userId)
-        .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-        .limit(1)
-        .get() as { userId: string; userName: string; totalSec: number } | undefined;
+        .all() as {
+        userId: string;
+        userName: string;
+        joinTime: string;
+        leaveTime: string;
+    }[];
+
+    const nightMap = new Map<string, { userId: string; userName: string; totalSec: number }>();
+    for (const s of yearSessions) {
+        const sec = getOverlapSecondsInParisHourRange(
+            Date.parse(s.joinTime),
+            Date.parse(s.leaveTime),
+            0,
+            6,
+        );
+        if (sec <= 0) {
+            continue;
+        }
+        const cur = nightMap.get(s.userId) || {
+            userId: s.userId,
+            userName: s.userName,
+            totalSec: 0,
+        };
+        cur.totalSec += sec;
+        cur.userName = s.userName;
+        nightMap.set(s.userId, cur);
+    }
+
+    const nightOwl = Array.from(nightMap.values()).sort(
+        (a, b) => b.totalSec - a.totalSec,
+    )[0];
 
     const longestSession = db
         .select({

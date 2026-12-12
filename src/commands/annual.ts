@@ -13,6 +13,7 @@ import {
     DBTimeLeaderboardRow,
 } from "../utils/timeQueries";
 import { getYearLockedEmbed } from "../utils/lock2026";
+import { getParisYearChoices } from "../utils/parisTime";
 
 export function generateAnnualLeaderboardEmbed(
     leaderboard: DBTimeLeaderboardRow[],
@@ -92,12 +93,9 @@ export default {
                 .addIntegerOption((option) =>
                     option
                         .setName("annee")
-                        .setDescription("L'année à afficher (2025 ou 2026)")
+                        .setDescription("L'année à afficher")
                         .setRequired(true)
-                        .addChoices(
-                            { name: "2026", value: 2026 },
-                            { name: "2025", value: 2025 }
-                        )
+                        .addChoices(...getParisYearChoices())
                 )
         )
         .addSubcommand((subcommand) =>
@@ -107,12 +105,9 @@ export default {
                 .addIntegerOption((option) =>
                     option
                         .setName("annee")
-                        .setDescription("L'année à analyser (2025 ou 2026)")
+                        .setDescription("L'année à analyser")
                         .setRequired(true)
-                        .addChoices(
-                            { name: "2026", value: 2026 },
-                            { name: "2025", value: 2025 }
-                        )
+                        .addChoices(...getParisYearChoices())
                 )
         ),
     async execute(interaction: ChatInputCommandInteraction): Promise<void> {

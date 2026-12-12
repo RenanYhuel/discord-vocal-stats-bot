@@ -11,6 +11,7 @@ import {
     getMonthlyLeaderboard,
     DBTimeLeaderboardRow,
 } from "../utils/timeQueries";
+import { getParisYearChoices } from "../utils/parisTime";
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql, eq, and } from "drizzle-orm";
@@ -131,12 +132,9 @@ export default {
                 .addIntegerOption((option) =>
                     option
                         .setName("annee")
-                        .setDescription("L'année (2025 ou 2026)")
+                        .setDescription("L'année")
                         .setRequired(true)
-                        .addChoices(
-                            { name: "2026", value: 2026 },
-                            { name: "2025", value: 2025 }
-                        )
+                        .addChoices(...getParisYearChoices())
                 )
         )
         .addSubcommand((subcommand) =>
@@ -166,12 +164,9 @@ export default {
                 .addIntegerOption((option) =>
                     option
                         .setName("annee")
-                        .setDescription("L'année (2025 ou 2026)")
+                        .setDescription("L'année")
                         .setRequired(true)
-                        .addChoices(
-                            { name: "2026", value: 2026 },
-                            { name: "2025", value: 2025 }
-                        )
+                        .addChoices(...getParisYearChoices())
                 )
                 .addUserOption((option) =>
                     option

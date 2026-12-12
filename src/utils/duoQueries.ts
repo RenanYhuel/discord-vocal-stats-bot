@@ -1,6 +1,7 @@
 import db from "../database/db";
 import { voiceSessions } from "../database/schema";
 import { sql } from "drizzle-orm";
+import { getParisHour } from "./parisTime";
 
 export interface DuoCompatibilityResult {
     score: number;
@@ -207,7 +208,7 @@ export function calculateDuoCompatibility(
                         channelName,
                         (commonChannelsMap.get(channelName) || 0) + delta,
                     );
-                    const hour = new Date(prevTime).getUTCHours();
+                    const hour = getParisHour(new Date(prevTime));
                     commonHoursMap.set(
                         hour,
                         (commonHoursMap.get(hour) || 0) + delta,
@@ -258,8 +259,7 @@ export function calculateDuoCompatibility(
         const topHour = Array.from(commonHoursMap.entries()).sort(
             (a, b) => b[1] - a[1],
         )[0][0];
-        const localHour = (topHour + 1) % 24;
-        commonHourRange = `${localHour}h - ${(localHour + 3) % 24}h`;
+        commonHourRange = `${topHour}h - ${(topHour + 3) % 24}h`;
     }
 
     return {

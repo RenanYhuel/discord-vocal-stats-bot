@@ -11,6 +11,7 @@ import {
     getUserMonthlyBreakdown,
 } from "../utils/timeQueries";
 import { getYearLockedEmbed } from "../utils/lock2026";
+import { getParisYearChoices } from "../utils/parisTime";
 
 const MONTH_SHORT = [
     "Jan",
@@ -68,12 +69,9 @@ export default {
                 .addIntegerOption((option) =>
                     option
                         .setName("annee")
-                        .setDescription("Année du graphique (2025 ou 2026)")
+                        .setDescription("Année du graphique")
                         .setRequired(true)
-                        .addChoices(
-                            { name: "2026", value: 2026 },
-                            { name: "2025", value: 2025 }
-                        )
+                        .addChoices(...getParisYearChoices())
                 )
                 .addUserOption((option) =>
                     option

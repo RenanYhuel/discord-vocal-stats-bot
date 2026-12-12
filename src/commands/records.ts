@@ -8,6 +8,7 @@ import logger from "../utils/logger";
 import { formatDurationDetailed } from "../utils/formatters";
 import { voiceSessions, userAchievements } from "../database/schema";
 import { sql } from "drizzle-orm";
+import { getParisDayOfWeek, getParisMonth } from "../utils/parisTime";
 
 interface DBMaxSessionQuery {
     userId: string;
@@ -109,53 +110,67 @@ export default {
                 .limit(1)
                 .get() as DBMaxSessionQuery | undefined;
 
-            const weekDayQuery = db
+            const allForParisStats = db
                 .select({
-                    dayOfWeek: sql<string>`
-          CASE strftime('%w', ${voiceSessions.joinTime})
-            WHEN '0' THEN 'Dimanche'
-            WHEN '1' THEN 'Lundi'
-            WHEN '2' THEN 'Mardi'
-            WHEN '3' THEN 'Mercredi'
-            WHEN '4' THEN 'Jeudi'
-            WHEN '5' THEN 'Vendredi'
-            ELSE 'Samedi'
-          END
-        `,
-                    totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+                    joinTime: voiceSessions.joinTime,
+                    durationSec: voiceSessions.durationSec,
                 })
                 .from(voiceSessions)
-                .groupBy(sql`strftime('%w', ${voiceSessions.joinTime})`)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBWeekDayQuery | undefined;
+                .where(sql`${voiceSessions.durationSec} > 0`)
+                .all() as { joinTime: string; durationSec: number }[];
 
-            const seasonQuery = db
-                .select({
-                    season: sql<string>`
-          CASE
-            WHEN strftime('%m', ${voiceSessions.joinTime}) IN ('03', '04', '05') THEN 'Printemps'
-            WHEN strftime('%m', ${voiceSessions.joinTime}) IN ('06', '07', '08') THEN 'Eté'
-            WHEN strftime('%m', ${voiceSessions.joinTime}) IN ('09', '10', '11') THEN 'Automne'
-            ELSE 'Hiver'
-          END
-        `,
-                    totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-                })
-                .from(voiceSessions)
-                .groupBy(
-                    sql`
-        CASE
-          WHEN strftime('%m', ${voiceSessions.joinTime}) IN ('03', '04', '05') THEN 1
-          WHEN strftime('%m', ${voiceSessions.joinTime}) IN ('06', '07', '08') THEN 2
-          WHEN strftime('%m', ${voiceSessions.joinTime}) IN ('09', '10', '11') THEN 3
-          ELSE 4
-        END
-      `,
-                )
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBSeasonQuery | undefined;
+            const dayNames = [
+                "Dimanche",
+                "Lundi",
+                "Mardi",
+                "Mercredi",
+                "Jeudi",
+                "Vendredi",
+                "Samedi",
+            ];
+            const weekDayTotals = new Map<string, number>();
+            const seasonTotals = new Map<string, number>();
+
+            for (const row of allForParisStats) {
+                const startMs = Date.parse(row.joinTime);
+                if (Number.isNaN(startMs)) {
+                    continue;
+                }
+                const d = new Date(startMs);
+                const dayLabel = dayNames[getParisDayOfWeek(d)];
+                weekDayTotals.set(
+                    dayLabel,
+                    (weekDayTotals.get(dayLabel) || 0) + row.durationSec,
+                );
+
+                const m = getParisMonth(d);
+                const season =
+                    m >= 3 && m <= 5
+                        ? "Printemps"
+                        : m >= 6 && m <= 8
+                          ? "Eté"
+                          : m >= 9 && m <= 11
+                            ? "Automne"
+                            : "Hiver";
+                seasonTotals.set(
+                    season,
+                    (seasonTotals.get(season) || 0) + row.durationSec,
+                );
+            }
+
+            const topWeekDayEntry = Array.from(weekDayTotals.entries()).sort(
+                (a, b) => b[1] - a[1],
+            )[0];
+            const weekDayQuery: DBWeekDayQuery | undefined = topWeekDayEntry
+                ? { dayOfWeek: topWeekDayEntry[0], totalSec: topWeekDayEntry[1] }
+                : undefined;
+
+            const topSeasonEntry = Array.from(seasonTotals.entries()).sort(
+                (a, b) => b[1] - a[1],
+            )[0];
+            const seasonQuery: DBSeasonQuery | undefined = topSeasonEntry
+                ? { season: topSeasonEntry[0], totalSec: topSeasonEntry[1] }
+                : undefined;
 
             const allSessions = db
                 .select({

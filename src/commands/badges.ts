@@ -9,6 +9,10 @@ import { formatDurationDetailed } from "../utils/formatters";
 import { voiceSessions, userAchievements } from "../database/schema";
 import { sql, inArray } from "drizzle-orm";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
+import {
+    getOverlapSecondsInParisHourRange,
+    getParisDayOfWeek,
+} from "../utils/parisTime";
 
 interface DBBadgeQuerySimple {
     userId: string;
@@ -60,19 +64,116 @@ export default {
     async execute(interaction: CommandInteraction): Promise<void> {
         await interaction.deferReply();
         try {
-            const topNight = db
+            const allSessions = db
                 .select({
                     userId: voiceSessions.userId,
-                    nightSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+                    channelName: voiceSessions.channelName,
+                    joinTime: voiceSessions.joinTime,
+                    leaveTime: voiceSessions.leaveTime,
+                    durationSec: voiceSessions.durationSec,
                 })
                 .from(voiceSessions)
-                .where(
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '00' AND strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '06'`,
-                )
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBBadgeQuerySimple | undefined;
+                .where(sql`${voiceSessions.durationSec} > 0`)
+                .orderBy(sql`${voiceSessions.joinTime} ASC`)
+                .all() as {
+                userId: string;
+                channelName: string;
+                joinTime: string;
+                leaveTime: string;
+                durationSec: number;
+            }[];
+
+            const nightTotals = new Map<string, number>();
+            const morningTotals = new Map<string, number>();
+            const lastLeaveByUser = new Map<string, { time: number; channel: string }>();
+            const jumpCounts = new Map<string, number>();
+            const channelMap = new Map<string, typeof allSessions>();
+
+            for (const s of allSessions) {
+                const startMs = Date.parse(s.joinTime);
+                const endMs = Date.parse(s.leaveTime);
+                if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+                    continue;
+                }
+
+                const nSec = getOverlapSecondsInParisHourRange(startMs, endMs, 0, 6);
+                if (nSec > 0) {
+                    nightTotals.set(s.userId, (nightTotals.get(s.userId) || 0) + nSec);
+                }
+
+                const mSec = getOverlapSecondsInParisHourRange(startMs, endMs, 6, 12);
+                if (mSec > 0) {
+                    morningTotals.set(s.userId, (morningTotals.get(s.userId) || 0) + mSec);
+                }
+
+                const prev = lastLeaveByUser.get(s.userId);
+                if (prev) {
+                    const gapMs = startMs - prev.time;
+                    if (gapMs >= 0 && gapMs <= 15 * 60 * 1000 && prev.channel !== s.channelName) {
+                        jumpCounts.set(s.userId, (jumpCounts.get(s.userId) || 0) + 1);
+                    } else if (gapMs >= 0 && gapMs <= 5 * 60 * 1000) {
+                        jumpCounts.set(s.userId, (jumpCounts.get(s.userId) || 0) + 1);
+                    }
+                }
+                if (!prev || endMs > prev.time) {
+                    lastLeaveByUser.set(s.userId, { time: endMs, channel: s.channelName });
+                }
+
+                const list = channelMap.get(s.channelName) || [];
+                list.push(s);
+                channelMap.set(s.channelName, list);
+            }
+
+            const groupTotalsMs = new Map<string, number>();
+            for (const chanSessions of channelMap.values()) {
+                const events: { time: number; type: "leave" | "join"; userId: string }[] = [];
+                for (const s of chanSessions) {
+                    const start = Date.parse(s.joinTime);
+                    const end = Date.parse(s.leaveTime);
+                    if (Number.isNaN(start) || Number.isNaN(end) || end <= start) {
+                        continue;
+                    }
+                    events.push({ time: start, type: "join", userId: s.userId });
+                    events.push({ time: end, type: "leave", userId: s.userId });
+                }
+                events.sort((a, b) => a.time - b.time || (a.type === "leave" ? -1 : 1));
+                const refCounts = new Map<string, number>();
+                let prevTime: number | null = null;
+                for (const ev of events) {
+                    if (prevTime !== null && ev.time > prevTime && refCounts.size >= 3) {
+                        const delta = ev.time - prevTime;
+                        for (const uid of refCounts.keys()) {
+                            groupTotalsMs.set(uid, (groupTotalsMs.get(uid) || 0) + delta);
+                        }
+                    }
+                    if (ev.type === "join") {
+                        refCounts.set(ev.userId, (refCounts.get(ev.userId) || 0) + 1);
+                    } else {
+                        const cur = refCounts.get(ev.userId) || 1;
+                        if (cur <= 1) {
+                            refCounts.delete(ev.userId);
+                        } else {
+                            refCounts.set(ev.userId, cur - 1);
+                        }
+                    }
+                    prevTime = ev.time;
+                }
+            }
+
+            const getTopFromMap = (map: Map<string, number>): { userId: string; value: number } | undefined => {
+                let best: { userId: string; value: number } | undefined;
+                for (const [userId, value] of map.entries()) {
+                    if (!best || value > best.value) {
+                        best = { userId, value };
+                    }
+                }
+                return best;
+            };
+
+            const topNightEntry = getTopFromMap(nightTotals);
+            const topNight: DBBadgeQuerySimple | undefined = topNightEntry
+                ? { userId: topNightEntry.userId, nightSec: topNightEntry.value }
+                : undefined;
 
             const topMarathon = db
                 .select({
@@ -85,19 +186,10 @@ export default {
                 .limit(1)
                 .get() as DBBadgeQueryMax | undefined;
 
-            const topMorning = db
-                .select({
-                    userId: voiceSessions.userId,
-                    morningSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-                })
-                .from(voiceSessions)
-                .where(
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '06' AND strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '12'`,
-                )
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBBadgeQueryMorning | undefined;
+            const topMorningEntry = getTopFromMap(morningTotals);
+            const topMorning: DBBadgeQueryMorning | undefined = topMorningEntry
+                ? { userId: topMorningEntry.userId, morningSec: topMorningEntry.value }
+                : undefined;
 
             const topCameleon = db
                 .select({
@@ -145,42 +237,34 @@ export default {
                 .limit(1)
                 .get() as DBBadgeQueryLong | undefined;
 
-            const topWeekend = db
-                .select({
-                    userId: voiceSessions.userId,
-                    weekendSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-                })
-                .from(voiceSessions)
-                .where(
-                    sql`strftime('%w', ${voiceSessions.joinTime}) IN ('0', '6')`,
-                )
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBBadgeQueryWeekend | undefined;
+            const weekendTotals = new Map<string, number>();
+            for (const s of allSessions) {
+                const startMs = Date.parse(s.joinTime);
+                if (Number.isNaN(startMs)) {
+                    continue;
+                }
+                const day = getParisDayOfWeek(new Date(startMs));
+                if (day === 0 || day === 6) {
+                    weekendTotals.set(
+                        s.userId,
+                        (weekendTotals.get(s.userId) || 0) + s.durationSec,
+                    );
+                }
+            }
+            const topWeekendEntry = getTopFromMap(weekendTotals);
+            const topWeekend: DBBadgeQueryWeekend | undefined = topWeekendEntry
+                ? { userId: topWeekendEntry.userId, weekendSec: topWeekendEntry.value }
+                : undefined;
 
-            const topJumper = db
-                .select({
-                    userId: voiceSessions.userId,
-                    totalEvents: sql<number>`COUNT(*)`,
-                })
-                .from(voiceSessions)
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`COUNT(*) DESC`)
-                .limit(1)
-                .get() as DBBadgeQueryEvents | undefined;
+            const topJumperEntry = getTopFromMap(jumpCounts);
+            const topJumper: DBBadgeQueryEvents | undefined = topJumperEntry
+                ? { userId: topJumperEntry.userId, totalEvents: topJumperEntry.value }
+                : undefined;
 
-            const topHost = db
-                .select({
-                    userId: voiceSessions.userId,
-                    hostSec: sql<number>`SUM(${voiceSessions.durationSec})`,
-                })
-                .from(voiceSessions)
-                .where(sql`${voiceSessions.durationSec} > 7200`)
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(1)
-                .get() as DBBadgeQueryHost | undefined;
+            const topHostEntry = getTopFromMap(groupTotalsMs);
+            const topHost: DBBadgeQueryHost | undefined = topHostEntry
+                ? { userId: topHostEntry.userId, hostSec: Math.floor(topHostEntry.value / 1000) }
+                : undefined;
 
             const bronzeIds = ACHIEVEMENTS.filter((a) => a.difficulty === "Bronze").map((a) => a.id);
             const argentIds = ACHIEVEMENTS.filter((a) => a.difficulty === "Argent").map((a) => a.id);
@@ -188,13 +272,32 @@ export default {
             const platineIds = ACHIEVEMENTS.filter((a) => a.difficulty === "Platine").map((a) => a.id);
 
             const getBadgeUsers = (ids: string[]) => {
-                if (ids.length === 0) return "Aucun";
+                if (ids.length === 0) {
+                    return "Aucun";
+                }
                 const rows = db
                     .selectDistinct({ userId: userAchievements.userId })
                     .from(userAchievements)
                     .where(inArray(userAchievements.achievementId, ids))
                     .all() as { userId: string }[];
-                return rows.length > 0 ? rows.map((r) => `<@${r.userId}>`).join(", ") : "Aucun";
+                if (rows.length === 0) {
+                    return "Aucun";
+                }
+
+                const maxLen = 960;
+                const shown: string[] = [];
+                let currentLen = 0;
+                for (const r of rows) {
+                    const mention = `<@${r.userId}>`;
+                    const extra = shown.length === 0 ? mention.length : mention.length + 2;
+                    if (currentLen + extra > maxLen) {
+                        const remaining = rows.length - shown.length;
+                        return `${shown.join(", ")} et ${remaining} autre${remaining > 1 ? "s" : ""}`;
+                    }
+                    shown.push(mention);
+                    currentLen += extra;
+                }
+                return shown.join(", ");
             };
 
             const bronzeUsers = getBadgeUsers(bronzeIds);

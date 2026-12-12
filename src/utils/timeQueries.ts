@@ -166,6 +166,7 @@ export function getUserTopPartnersForYear(userId: string, year: number, limit = 
     const yearStr = String(year);
     const userSessions = db
         .select({
+            channelName: voiceSessions.channelName,
             joinTime: voiceSessions.joinTime,
             leaveTime: voiceSessions.leaveTime,
         })
@@ -196,6 +197,7 @@ export function getUserTopPartnersForYear(userId: string, year: number, limit = 
             .where(
                 and(
                     sql`${voiceSessions.userId} != ${userId}`,
+                    eq(voiceSessions.channelName, s.channelName),
                     sql`${voiceSessions.joinTime} < ${s.leaveTime}`,
                     sql`${voiceSessions.leaveTime} > ${s.joinTime}`
                 )

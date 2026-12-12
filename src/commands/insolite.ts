@@ -6,6 +6,10 @@ import {
 import db from "../database/db";
 import { formatDurationStandard } from "../utils/formatters";
 import { getTopAloneUsers } from "../utils/overlapQueries";
+import {
+    getOverlapSecondsInParisHourRange,
+    getParisDateTimeStr,
+} from "../utils/parisTime";
 import { voiceSessions } from "../database/schema";
 import { sql } from "drizzle-orm";
 
@@ -59,20 +63,46 @@ export default {
         const embed = new EmbedBuilder().setColor("#FEE75C").setTimestamp();
 
         if (type === "night") {
-            const data = db
+            const allRows = db
                 .select({
-                    userName: voiceSessions.userName,
                     userId: voiceSessions.userId,
-                    totalSec: sql<number>`SUM(${voiceSessions.durationSec})`,
+                    userName: voiceSessions.userName,
+                    joinTime: voiceSessions.joinTime,
+                    leaveTime: voiceSessions.leaveTime,
                 })
                 .from(voiceSessions)
-                .where(
-                    sql`strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) >= '00' AND strftime('%H', datetime(${voiceSessions.joinTime}, '+2 hours')) < '06'`,
-                )
-                .groupBy(voiceSessions.userId)
-                .orderBy(sql`SUM(${voiceSessions.durationSec}) DESC`)
-                .limit(5)
-                .all() as DBNightQuery[];
+                .where(sql`${voiceSessions.durationSec} > 0`)
+                .all() as {
+                userId: string;
+                userName: string;
+                joinTime: string;
+                leaveTime: string;
+            }[];
+
+            const nightMap = new Map<string, DBNightQuery>();
+            for (const row of allRows) {
+                const sec = getOverlapSecondsInParisHourRange(
+                    Date.parse(row.joinTime),
+                    Date.parse(row.leaveTime),
+                    0,
+                    6,
+                );
+                if (sec <= 0) {
+                    continue;
+                }
+                const existing = nightMap.get(row.userId) || {
+                    userId: row.userId,
+                    userName: row.userName,
+                    totalSec: 0,
+                };
+                existing.totalSec += sec;
+                existing.userName = row.userName;
+                nightMap.set(row.userId, existing);
+            }
+
+            const data = Array.from(nightMap.values())
+                .sort((a, b) => b.totalSec - a.totalSec)
+                .slice(0, 5);
 
             let text = "";
             data.forEach((row, idx) => {
@@ -118,12 +148,16 @@ export default {
                     userId: voiceSessions.userId,
                     channelName: voiceSessions.channelName,
                     durationSec: voiceSessions.durationSec,
-                    startDate: sql<string>`datetime(${voiceSessions.joinTime}, '+2 hours')`,
+                    startDate: voiceSessions.joinTime,
                 })
                 .from(voiceSessions)
                 .orderBy(sql`${voiceSessions.durationSec} DESC`)
                 .limit(5)
-                .all() as DBMarathonQuery[];
+                .all()
+                .map((row) => ({
+                    ...row,
+                    startDate: getParisDateTimeStr(new Date(row.startDate)),
+                })) as DBMarathonQuery[];
 
             let text = "";
             data.forEach((row, idx) => {

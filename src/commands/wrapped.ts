@@ -13,6 +13,7 @@ import {
     getUserTopPartnersForYear,
 } from "../utils/timeQueries";
 import { getYearLockedEmbed } from "../utils/lock2026";
+import { getParisYearChoices } from "../utils/parisTime";
 
 const MONTH_NAMES = [
     "Janvier",
@@ -138,11 +139,8 @@ export default {
         .addIntegerOption((option) =>
             option
                 .setName("annee")
-                .setDescription("L'année de la rétrospective (2025 ou 2026)")
-                .addChoices(
-                    { name: "2026 (Année en cours)", value: 2026 },
-                    { name: "2025 (Année passée)", value: 2025 }
-                )
+                .setDescription("L'année de la rétrospective")
+                .addChoices(...getParisYearChoices())
         )
         .addUserOption((option) =>
             option
