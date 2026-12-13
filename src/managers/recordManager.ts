@@ -9,6 +9,8 @@ import {
 import { voiceSessions, userAchievements } from "../database/schema";
 import { sql, eq, and } from "drizzle-orm";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
+import { getParisHour, getParisDayOfWeek } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 
 export async function checkAndAnnounceAchievements(
     client: Client,
@@ -17,6 +19,7 @@ export async function checkAndAnnounceAchievements(
     sessionDeafSec: number,
     joinTimeStr: string,
     leaveTimeStr: string,
+    channelName?: string,
 ): Promise<void> {
     if (!config.statsChannelId) {
         return;
@@ -80,12 +83,17 @@ export async function checkAndAnnounceAchievements(
         const targetRank = rankIdx !== -1 ? rankIdx + 1 : 999;
 
         const joinDate = new Date(joinTimeStr);
-        const joinHour = joinDate.getHours();
-        const activeDayOfWeek = joinDate.getDay();
+        const joinHour = getParisHour(joinDate);
+        const activeDayOfWeek = getParisDayOfWeek(joinDate);
 
-        const participants = db
+        const targetNormChannel = channelName
+            ? normalizeChannelName(channelName)
+            : null;
+
+        const rawParticipants = db
             .select({
                 userId: voiceSessions.userId,
+                channelName: voiceSessions.channelName,
             })
             .from(voiceSessions)
             .where(
@@ -95,7 +103,14 @@ export async function checkAndAnnounceAchievements(
                     sql`${voiceSessions.userId} != ${userId}`,
                 ),
             )
-            .all() as { userId: string }[];
+            .all() as { userId: string; channelName: string }[];
+
+        const participants = targetNormChannel
+            ? rawParticipants.filter(
+                  (p) =>
+                      normalizeChannelName(p.channelName) === targetNormChannel,
+              )
+            : rawParticipants;
 
         const isSolo = participants.length === 0;
         const userOverlapCount = new Set(participants.map((p) => p.userId)).size;

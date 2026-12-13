@@ -194,6 +194,7 @@ export function recordCompletedSession(
             deafSec,
             joinTimeStr,
             leaveTimeStr,
+            channelName,
         );
     } catch (err) {
         logger.error(

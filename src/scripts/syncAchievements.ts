@@ -2,10 +2,13 @@ import db from "../database/db";
 import logger from "../utils/logger";
 import { voiceSessions, userAchievements } from "../database/schema";
 import { ACHIEVEMENTS } from "../utils/achievementsList";
+import { getParisHour, getParisDayOfWeek } from "../utils/parisTime";
+import { normalizeChannelName } from "../utils/channelAliases";
 import { sql, eq } from "drizzle-orm";
 
 interface DBSession {
     userId: string;
+    channelName: string;
     activeSec: number;
     deafSec: number;
     joinTime: string;
@@ -17,6 +20,7 @@ export function runHistoricalAchievementsSync(): void {
     const allSessionsDb = db
         .select({
             userId: voiceSessions.userId,
+            channelName: voiceSessions.channelName,
             activeSec: voiceSessions.activeSec,
             deafSec: voiceSessions.deafSec,
             joinTime: voiceSessions.joinTime,
@@ -96,12 +100,14 @@ export function runHistoricalAchievementsSync(): void {
             }
 
             const joinDate = new Date(session.joinTime);
-            const joinHour = joinDate.getHours();
-            const activeDayOfWeek = joinDate.getDay();
+            const joinHour = getParisHour(joinDate);
+            const activeDayOfWeek = getParisDayOfWeek(joinDate);
+            const sessionNormChan = normalizeChannelName(session.channelName);
 
             const overlapping = allSessionsDb.filter(
                 (o) =>
                     o.userId !== userId &&
+                    normalizeChannelName(o.channelName) === sessionNormChan &&
                     o.leaveTime > session.joinTime &&
                     o.joinTime < session.leaveTime,
             );
