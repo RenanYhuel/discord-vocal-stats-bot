@@ -518,6 +518,9 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
         .setFooter({ text: `DVSB • Bonne année ${year + 1} !` })
         .setTimestamp();
 
+    const dashboardFooterMsg =
+        "Retrouvez aussi toutes vos stats, les classements complets et votre Wrapped sur le dashboard : <https://dvsb.renanyh.fr>";
+
     if (config.statsChannelId) {
         try {
             const statsChan = (await client.channels
@@ -525,6 +528,7 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
                 .catch(() => null)) as TextChannel | null;
             if (statsChan) {
                 await statsChan.send({ embeds: detailedEmbeds });
+                await statsChan.send({ content: dashboardFooterMsg });
             }
         } catch (err) {
             logger.error("Erreur lors de l'envoi de la gazette dans stats :", err);
@@ -541,6 +545,7 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
                     content: "@everyone",
                     embeds: detailedEmbeds,
                 });
+                await annChan.send({ content: dashboardFooterMsg });
             }
         } catch (err) {
             logger.error("Erreur lors de l'envoi de la gazette dans annonces :", err);
