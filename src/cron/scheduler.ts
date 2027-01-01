@@ -78,8 +78,8 @@ export function startCronTasks(client: Client): void {
                     .where(eq(state.key, annualKey))
                     .get();
                 if (!alreadySent) {
-                    db.insert(state).values({ key: annualKey, value: "sent" }).run();
                     await sendAnnualReport(client, finishedYear);
+                    db.insert(state).values({ key: annualKey, value: "sent" }).run();
                 }
             }
 
@@ -302,12 +302,12 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
 
     const topDuo = db
         .select({
-            user1Id: sql<string>`s1.user_id`,
-            user2Id: sql<string>`s2.user_id`,
+            user1Id: sql<string>`s1.user_id`.as("user1_id"),
+            user2Id: sql<string>`s2.user_id`.as("user2_id"),
             sharedSec: sql<number>`SUM(
                 MIN(strftime('%s', s1.leave_time), strftime('%s', s2.leave_time)) -
                 MAX(strftime('%s', s1.join_time), strftime('%s', s2.join_time))
-            )`,
+            )`.as("shared_sec"),
         })
         .from(sql`voice_sessions s1`)
         .innerJoin(
@@ -320,19 +320,19 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
                 AND s1.leave_time > s2.join_time`,
         )
         .groupBy(sql`s1.user_id, s2.user_id`)
-        .orderBy(sql`sharedSec DESC`)
+        .orderBy(sql`shared_sec DESC`)
         .limit(1)
         .get() as { user1Id: string; user2Id: string; sharedSec: number } | undefined;
 
     const topTrio = db
         .select({
-            user1Id: sql<string>`s1.user_id`,
-            user2Id: sql<string>`s2.user_id`,
-            user3Id: sql<string>`s3.user_id`,
+            user1Id: sql<string>`s1.user_id`.as("user1_id"),
+            user2Id: sql<string>`s2.user_id`.as("user2_id"),
+            user3Id: sql<string>`s3.user_id`.as("user3_id"),
             sharedSec: sql<number>`SUM(
                 MIN(strftime('%s', s1.leave_time), strftime('%s', s2.leave_time), strftime('%s', s3.leave_time)) -
                 MAX(strftime('%s', s1.join_time), strftime('%s', s2.join_time), strftime('%s', s3.join_time))
-            )`,
+            )`.as("shared_sec"),
         })
         .from(sql`voice_sessions s1`)
         .innerJoin(
@@ -355,7 +355,7 @@ async function sendAnnualReport(client: Client, year: number): Promise<void> {
                 AND s2.leave_time > s3.join_time`,
         )
         .groupBy(sql`s1.user_id, s2.user_id, s3.user_id`)
-        .orderBy(sql`sharedSec DESC`)
+        .orderBy(sql`shared_sec DESC`)
         .limit(1)
         .get() as { user1Id: string; user2Id: string; user3Id: string; sharedSec: number } | undefined;
 
