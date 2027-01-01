@@ -56,6 +56,19 @@ export function startCronTasks(client: Client): void {
                 weekday: "short",
             });
 
+            if (parisDay === 1 && parisHour === 12) {
+                const key = `monthly_report_${now.getFullYear()}_${now.getMonth() + 1}`;
+                const alreadySent = db
+                    .select()
+                    .from(state)
+                    .where(eq(state.key, key))
+                    .get();
+                if (!alreadySent) {
+                    db.insert(state).values({ key, value: "sent" }).run();
+                    await sendMonthlyReport(client);
+                }
+            }
+
             if (parisMonth === 1 && parisDay === 1 && parisHour === 12) {
                 const finishedYear = now.getFullYear() - 1;
                 const annualKey = `annual_report_${finishedYear}`;
@@ -81,19 +94,6 @@ export function startCronTasks(client: Client): void {
                 if (!alreadySent) {
                     db.insert(state).values({ key: wrappedKey, value: "sent" }).run();
                     await sendWrappedUnlockAnnouncement(client, year);
-                }
-            }
-
-            if (parisDay === 1 && parisHour === 12) {
-                const key = `monthly_report_${now.getFullYear()}_${now.getMonth() + 1}`;
-                const alreadySent = db
-                    .select()
-                    .from(state)
-                    .where(eq(state.key, key))
-                    .get();
-                if (!alreadySent) {
-                    db.insert(state).values({ key, value: "sent" }).run();
-                    await sendMonthlyReport(client);
                 }
             }
 
